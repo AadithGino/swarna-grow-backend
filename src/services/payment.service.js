@@ -1895,7 +1895,7 @@ export async function initiateProviderForReservedIntent(req, reserved) {
     ? await Payment.findById(reserved.paymentId).select("status providerTransactionId providerPayload").lean()
     : null;
   const existingCheckout = reopenablePhonePeCheckout(existingPayment);
-  if (existingCheckout && !sdkCheckoutUnusableForRequest(req, existingPayment)) {
+  if (existingCheckout && shouldReopenPhonePeCheckout(req, existingPayment)) {
     const environment = credentials.environment ?? null;
     return {
       ...reserved.intent,
@@ -2308,6 +2308,31 @@ export async function settleOpenSchemeGatewayCheckouts(tenantId, schemeId) {
 export function sdkCheckoutUnusableForRequest(req, payment) {
   return readCheckoutChannel(req.headers) === "hosted"
     && reopenablePhonePeCheckout(payment)?.channel === PhonePePersistedCheckoutChannel.SDK_ORDER;
+}
+
+/** Reopened mercury / hosted sandbox links often show a generic error after a few minutes. */
+export const PHONEPE_HOSTED_REOPEN_MAX_MS = 2 * 60_000;
+
+function phonePeHostedCheckoutAgeMs(payment) {
+  const raw = payment?.providerPayload?.phonePeInitiatedAt;
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const t = new Date(raw).getTime();
+  return Number.isFinite(t) ? Date.now() - t : Number.POSITIVE_INFINITY;
+}
+
+/** When false, initiateProviderForReservedIntent calls PhonePe again instead of reusing a stored URL/token. */
+export function shouldReopenPhonePeCheckout(req, payment) {
+  const existingCheckout = reopenablePhonePeCheckout(payment);
+  if (!existingCheckout) return false;
+  if (sdkCheckoutUnusableForRequest(req, payment)) return false;
+  const customerHosted =
+    req.auth?.type === "CUSTOMER"
+    && readCheckoutChannel(req.headers) === "hosted"
+    && existingCheckout.channel === PhonePePersistedCheckoutChannel.HOSTED_REDIRECT;
+  if (customerHosted && phonePeHostedCheckoutAgeMs(payment) > PHONEPE_HOSTED_REOPEN_MAX_MS) {
+    return false;
+  }
+  return true;
 }
 
 async function reuseLiveSchemeCheckout(req) {
