@@ -9,6 +9,12 @@ import {
   persistPhonePeVerifiedWebhook,
   persistWebhookSignatureFailure,
 } from "../services/webhook-event.service.js";
+import {
+  normalizePhonePeCallbackBody,
+  phonePeAuthorizationMatches,
+  resolveSharedPhonePeWebhookCredentials,
+  resolveTenantIdForPhonePeCallback,
+} from "../lib/phonepe-shared-webhook.js";
 
 async function enqueueWebhookJob(event, jobName) {
   if (!event) return;
@@ -58,4 +64,52 @@ export const phonepe = async (req, res) => {
   });
   await enqueueWebhookJob(event, "phonepe");
   sendSuccess(res, { received: true, eventId: event?._id ?? null });
+};
+
+/**
+ * One PhonePe sandbox webhook for every jeweller on the shared merchant.
+ * PhonePe allows a single URL, a short username, and a password of at most 20 characters.
+ * The callback's merchant order id selects the tenant.
+ */
+export const phonepeShared = async (req, res) => {
+  const raw = req.rawBody;
+  const authorization = req.headers.authorization ?? req.headers.Authorization;
+  const credentials = await resolveSharedPhonePeWebhookCredentials();
+  if (!credentials || !phonePeAuthorizationMatches(authorization, credentials.username, credentials.password)) {
+    throw new AppError("WEBHOOK_SIGNATURE_INVALID", "Invalid webhook signature.", 401);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw ?? ""));
+  } catch {
+    throw new AppError("WEBHOOK_PAYLOAD_INVALID", "Invalid webhook payload.", 400);
+  }
+  const callback = normalizePhonePeCallbackBody(parsed);
+  if (!callback) {
+    throw new AppError("WEBHOOK_PAYLOAD_INVALID", "Unsupported PhonePe webhook event.", 400);
+  }
+  const tenantId = await resolveTenantIdForPhonePeCallback(callback.payload);
+  if (!tenantId) {
+    throw new AppError("WEBHOOK_UNMATCHED", "No jeweller matched this PhonePe order.", 404);
+  }
+  await assertWebhookTenantReceivable(tenantId);
+  const payload = { type: callback.type, payload: callback.payload };
+  const { primary: providerEventId, aliases: identityAliases, semanticKey } = phonePeWebhookEventIdentityCandidates({
+    tenantId,
+    type: callback.type,
+    payload: callback.payload,
+    rawBody: raw,
+  });
+  const event = await persistPhonePeVerifiedWebhook({
+    tenantId,
+    provider: "PHONEPE",
+    providerEventId,
+    identityAliases,
+    semanticKey,
+    signatureHeader: authorization,
+    rawBody: raw,
+    payload,
+  });
+  await enqueueWebhookJob(event, "phonepe");
+  sendSuccess(res, { received: true, eventId: event?._id ?? null, tenantId });
 };

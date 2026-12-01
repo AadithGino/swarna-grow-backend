@@ -89,6 +89,9 @@ export function parseEnv(source = process.env) {
     ECOMMERCE_PAYMENT_RECONCILE_MAX_ATTEMPTS: boundedInt(3, 30, 12),
     ECOMMERCE_PAYMENTS_TEST_HARNESS: booleanString,
     PHONEPE_ENV: z.enum(["SANDBOX", "PRODUCTION"]).default("SANDBOX"),
+    /** One PhonePe sandbox merchant shared by every jeweller. Optional override of the tenant webhook pair. */
+    PHONEPE_SHARED_WEBHOOK_USERNAME: z.string().default(""),
+    PHONEPE_SHARED_WEBHOOK_PASSWORD: z.string().default(""),
     PHONEPE_UPI_INTENT_ONLY: booleanString,
     PHONEPE_UPI_APPS: csvString,
     PHONEPE_UPI_FLOWS: upiFlowsString,

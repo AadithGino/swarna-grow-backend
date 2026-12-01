@@ -26,8 +26,8 @@ const DEFAULTS = {
   clientId: "",
   clientSecret: "",
   clientVersion: 1,
-  webhookUsername: "evoluxe_sandbox_webhook",
-  webhookPassword: "EvoluxeSandboxWebhook2026!",
+  webhookUsername: "swarnagrowhook1",
+  webhookPassword: "SwarnaHook2026",
   environment: "SANDBOX",
 };
 

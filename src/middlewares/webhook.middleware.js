@@ -9,7 +9,7 @@ function skipWebhookRateLimit() {
 }
 
 function webhookProvider(req) {
-  if (req.path.includes("/phonepe/")) return "phonepe";
+  if (req.path.includes("/phonepe")) return "phonepe";
   if (req.path.includes("/whatsapp/")) return "whatsapp";
   return "unknown";
 }

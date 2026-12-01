@@ -9,6 +9,7 @@ import {
 
 export const webhookRouter = Router();
 webhookRouter.use(webhookPerIpRateLimit, assertWebhookBodyWithinLimit);
+webhookRouter.post("/phonepe", asyncHandler(controller.phonepeShared));
 webhookRouter.post(
   "/phonepe/:tenantId",
   webhookPerTenantRateLimit,
