@@ -189,3 +189,36 @@ test("idempotent customer enrol retries PhonePe on existing pending checkout aft
     phonePeProvider.createPayment = originalCreatePayment;
   }
 });
+
+test("enrol with a new key reuses the unpaid scheme for the same plan and amount", async () => {
+  const { tenant, branch } = await seedTenantUser({});
+  await Tenant.updateOne({ _id: tenant._id }, { $set: { "subscription.tier": "GROWTH" } });
+  const customer = await seedCustomer({ tenantId: tenant._id, branchId: branch._id });
+  const planId = await seedFlexibleSelfEnrolPlan(tenant._id);
+  const token = await customerBearer({ tenant, customer });
+  const body = { planId, installmentAmountPaise: 100_000, redirectUrl };
+  const enrol = (key, payload = body) => request(app)
+    .post("/api/v1/app/schemes/enrol")
+    .set("authorization", `Bearer ${token}`)
+    .set("x-idempotency-key", key)
+    .send(payload);
+
+  const first = await enrol(randomUUID());
+  assert.equal(first.status, 201);
+  const second = await enrol(randomUUID());
+  assert.equal(second.status, 201);
+  assert.equal(second.body.data.scheme.id, first.body.data.scheme.id);
+  assert.equal(await Scheme.countDocuments({ tenantId: tenant._id, customerId: customer._id }), 1);
+  assert.equal(await PaymentIntent.countDocuments({ tenantId: tenant._id, customerId: customer._id, status: "PENDING" }), 1);
+
+  await PaymentIntent.updateMany({ tenantId: tenant._id }, { $set: { status: "FAILED" } });
+  await Payment.updateMany({ tenantId: tenant._id }, { $set: { status: "FAILED" } });
+  const afterFailure = await enrol(randomUUID());
+  assert.equal(afterFailure.status, 201);
+  assert.equal(afterFailure.body.data.scheme.id, first.body.data.scheme.id);
+  assert.equal(await Scheme.countDocuments({ tenantId: tenant._id, customerId: customer._id }), 1);
+
+  const otherAmount = await enrol(randomUUID(), { ...body, installmentAmountPaise: 200_000 });
+  assert.equal(otherAmount.status, 201);
+  assert.notEqual(otherAmount.body.data.scheme.id, first.body.data.scheme.id);
+});

@@ -10,6 +10,7 @@ import {
   FirstInstallmentMode,
   FlexiblePhase,
   PaymentPattern,
+  PaymentStatus,
   RedemptionStatus,
   SchemePlanStatus,
   SchemeStatus,
@@ -19,6 +20,7 @@ import {
   Customer,
   LedgerEntry,
   Payment,
+  PaymentIntent,
   EcommerceOrder,
   Redemption,
   Scheme,
@@ -980,9 +982,79 @@ export async function createEnrolmentInSession(req, validation, session) {
   };
 }
 
+/** Unpaid customer enrolment for the same plan and amount, reused instead of creating a duplicate scheme. */
+async function findReusableAwaitingScheme(req, session = null) {
+  if (req.auth?.type !== "CUSTOMER" || req.body?.payNow === false || !req.body?.planId) return null;
+  const query = {
+    tenantId: req.auth.tenantId,
+    customerId: req.auth.id,
+    planId: req.body.planId,
+    status: SchemeStatus.PENDING_PAYMENT,
+  };
+  if (req.body.installmentAmountPaise != null) query.installmentAmountPaise = Number(req.body.installmentAmountPaise);
+  if (req.body.collectionFrequency) query.collectionFrequency = req.body.collectionFrequency;
+  const candidates = await Scheme.find(query).sort({ createdAt: -1 }).limit(5).session(session).lean();
+  for (const candidate of candidates) {
+    const funded = await Payment.exists({
+      tenantId: candidate.tenantId,
+      schemeId: candidate._id,
+      status: { $nin: [PaymentStatus.PENDING, PaymentStatus.FAILED] },
+    }).session(session);
+    if (!funded) return candidate;
+  }
+  return null;
+}
+
+async function reserveCheckoutForAwaitingScheme(req, scheme, session) {
+  const schemeId = scheme._id;
+  const now = new Date();
+  if (scheme.paymentPattern === PaymentPattern.FLEXIBLE) {
+    const live = await PaymentIntent.findOne({
+      tenantId: scheme.tenantId,
+      schemeId,
+      status: "PENDING",
+      reservationExpiresAt: { $gt: now },
+      amountPaise: scheme.installmentAmountPaise,
+    }).session(session).lean();
+    if (live?.paymentId) {
+      return { reservedIntent: { intent: live, paymentId: live.paymentId, tenantId: scheme.tenantId }, reservedLink: null };
+    }
+  }
+  const targetCycle = req.query?.targetCycle ?? req.body?.targetCycle ?? monthKey();
+  const payReq = {
+    auth: req.auth,
+    tenant: req.tenant,
+    baseUrl: req.baseUrl,
+    scope: { tenantId: req.auth.tenantId, customerId: req.auth.id },
+    params: { schemeId },
+    query: { ...(req.query ?? {}), targetCycle },
+    body: {
+      amountPaise: scheme.installmentAmountPaise,
+      redirectUrl: req.body.redirectUrl,
+      schemeId,
+      targetCycle,
+      expectedPositionVersion: scheme.positionVersion ?? 0,
+    },
+  };
+  const { reservePaymentIntentInSession, reservePaymentLinkInSession } = await import("./payment.service.js");
+  if (scheme.paymentPattern === PaymentPattern.FLEXIBLE) {
+    return { reservedIntent: await reservePaymentIntentInSession(session, payReq), reservedLink: null };
+  }
+  return { reservedIntent: null, reservedLink: await reservePaymentLinkInSession(session, payReq) };
+}
+
 /** Customer self-enrol: scheme + local checkout reservation in one transaction; PhonePe only after commit. */
 export async function customerEnrolWithCheckout(req) {
+  const existing = await findReusableAwaitingScheme(req);
+  if (existing) {
+    const { settleOpenSchemeGatewayCheckouts } = await import("./payment.service.js");
+    await settleOpenSchemeGatewayCheckouts(existing.tenantId, existing._id);
+  }
   const committed = await withDurableEnrolment(req, async (session) => {
+    const reusable = existing ? await findReusableAwaitingScheme(req, session) : null;
+    if (reusable) {
+      return { enrolled: reusable, ...(await reserveCheckoutForAwaitingScheme(req, reusable, session)) };
+    }
     const validation = await validateEnrolment(req);
     if (validation.installmentAmountPaise == null)
       throw errors.business(
