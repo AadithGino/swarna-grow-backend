@@ -32,6 +32,9 @@ export async function copyTenantIntegrationSecrets({
       `${sourceCode} has no PhonePe credentials. Run npm run configure:evoluxe-phonepe first.`,
     );
   }
+  // Jewellery rollouts share EVOLUXE UAT keys; never copy a PRODUCTION environment flag by mistake.
+  phonepe.environment = "SANDBOX";
+  phonepe.provider = phonepe.provider ?? "PHONEPE";
 
   target.integrationSecrets ??= {};
   target.integrationSecrets.phonepe = phonepe;
