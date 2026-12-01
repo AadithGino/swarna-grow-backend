@@ -59,7 +59,11 @@ import {
   readCheckoutChannel,
   readClientPlatform,
 } from "../lib/phonepe-customer-checkout-init.js";
-import { mergePhonePeProviderInitPayload, reopenablePhonePeCheckout } from "../lib/phonepe-customer-web-checkout.js";
+import {
+  mergePhonePeProviderInitPayload,
+  PhonePePersistedCheckoutChannel,
+  reopenablePhonePeCheckout,
+} from "../lib/phonepe-customer-web-checkout.js";
 import { phonePeSdkWebGatewayUrl } from "../lib/phonepe-gateway-url.js";
 import { nextSchemeLedgerSequence, nextSequence } from "./sequence.service.js";
 import { dateMatch, searchRegex } from "../lib/query-filters.js";
@@ -2252,6 +2256,12 @@ export async function settleOpenSchemeGatewayCheckouts(tenantId, schemeId) {
   }
 }
 
+/** A stored SDK token only opens inside the PhonePe SDK, so a hosted (browser) caller needs a fresh checkout. */
+export function sdkCheckoutUnusableForRequest(req, payment) {
+  return readCheckoutChannel(req.headers) === "hosted"
+    && reopenablePhonePeCheckout(payment)?.channel === PhonePePersistedCheckoutChannel.SDK_ORDER;
+}
+
 async function reuseLiveSchemeCheckout(req) {
   const schemeId = req.params?.schemeId ?? req.body?.schemeId;
   const tenantId = req.auth?.tenantId;
@@ -2274,7 +2284,7 @@ async function reuseLiveSchemeCheckout(req) {
       status: PaymentStatus.PENDING,
     }).lean()
     : null;
-  if (!payment) return null;
+  if (!payment || sdkCheckoutUnusableForRequest(req, payment)) return null;
   return initiateProviderForReservedIntent(req, {
     intent: match,
     paymentId: payment._id,

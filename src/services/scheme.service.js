@@ -1016,7 +1016,14 @@ async function reserveCheckoutForAwaitingScheme(req, scheme, session) {
       reservationExpiresAt: { $gt: now },
       amountPaise: scheme.installmentAmountPaise,
     }).session(session).lean();
-    if (live?.paymentId) {
+    const livePayment = live?.paymentId
+      ? await Payment.findById(live.paymentId)
+        .select("status providerTransactionId providerPayload")
+        .session(session)
+        .lean()
+      : null;
+    const { sdkCheckoutUnusableForRequest } = await import("./payment.service.js");
+    if (live?.paymentId && !sdkCheckoutUnusableForRequest(req, livePayment)) {
       return { reservedIntent: { intent: live, paymentId: live.paymentId, tenantId: scheme.tenantId }, reservedLink: null };
     }
   }

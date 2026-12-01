@@ -238,3 +238,57 @@ test("enrol with a new key reuses the unpaid scheme for the same plan and amount
   assert.equal(otherAmount.status, 201);
   assert.notEqual(otherAmount.body.data.scheme.id, first.body.data.scheme.id);
 });
+
+test("browser checkout does not reopen a live SDK checkout from the mobile app", async () => {
+  const { tenant, branch } = await seedTenantUser({});
+  await Tenant.updateOne({ _id: tenant._id }, { $set: { "subscription.tier": "GROWTH" } });
+  const customer = await seedCustomer({ tenantId: tenant._id, branchId: branch._id });
+  const planId = await seedFlexibleSelfEnrolPlan(tenant._id);
+  const token = await customerBearer({ tenant, customer });
+  const body = { planId, installmentAmountPaise: 100_000, redirectUrl };
+  const enrol = (channel) => request(app)
+    .post("/api/v1/app/schemes/enrol")
+    .set("authorization", `Bearer ${token}`)
+    .set("x-idempotency-key", randomUUID())
+    .set("x-checkout-channel", channel)
+    .send(body);
+  const channels = async () => (await Payment.find({ tenantId: tenant._id, status: "PENDING" })
+    .sort({ createdAt: 1 }).lean()).map((row) => row.providerPayload?.phonePeCheckoutChannel);
+
+  const fromApp = await enrol("sdk");
+  assert.equal(fromApp.status, 201);
+  assert.deepEqual(await channels(), ["SDK_ORDER"]);
+
+  const fromBrowser = await enrol("hosted");
+  assert.equal(fromBrowser.status, 201, JSON.stringify(fromBrowser.body));
+  assert.equal(fromBrowser.body.data.scheme.id, fromApp.body.data.scheme.id);
+  assert.deepEqual(await channels(), ["SDK_ORDER", "HOSTED_REDIRECT"]);
+});
+
+test("in-scheme browser pay does not reopen a live SDK checkout for the same amount", async () => {
+  const { tenant, branch } = await seedTenantUser({});
+  await Tenant.updateOne({ _id: tenant._id }, { $set: { "subscription.tier": "GROWTH" } });
+  const customer = await seedCustomer({ tenantId: tenant._id, branchId: branch._id });
+  const planId = await seedFlexibleSelfEnrolPlan(tenant._id);
+  const token = await customerBearer({ tenant, customer });
+  const enrolled = await request(app)
+    .post("/api/v1/app/schemes/enrol")
+    .set("authorization", `Bearer ${token}`)
+    .set("x-idempotency-key", randomUUID())
+    .set("x-checkout-channel", "sdk")
+    .send({ planId, installmentAmountPaise: 100_000, redirectUrl });
+  assert.equal(enrolled.status, 201);
+  const schemeId = enrolled.body.data.scheme.id;
+  const range = await request(app)
+    .get(`/api/v1/app/schemes/${schemeId}/payable-range`)
+    .set("authorization", `Bearer ${token}`);
+  const paid = await request(app)
+    .post(`/api/v1/app/schemes/${schemeId}/payment-intents`)
+    .set("authorization", `Bearer ${token}`)
+    .set("x-idempotency-key", randomUUID())
+    .set("x-checkout-channel", "hosted")
+    .send({ amountPaise: 100_000, expectedPositionVersion: range.body.data.positionVersion, redirectUrl });
+  assert.equal(paid.status, 201, JSON.stringify(paid.body));
+  const rows = await Payment.find({ tenantId: tenant._id, status: "PENDING" }).sort({ createdAt: 1 }).lean();
+  assert.deepEqual(rows.map((row) => row.providerPayload?.phonePeCheckoutChannel), ["SDK_ORDER", "HOSTED_REDIRECT"]);
+});

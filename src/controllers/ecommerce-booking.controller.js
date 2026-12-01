@@ -13,6 +13,7 @@ import { bookingStaffScope } from "../lib/ecommerce-booking-scope.js";
 import { assertEcommerceOperational } from "../lib/ecommerce-access.js";
 import { assertCustomerPaymentAllowed } from "../lib/ecommerce-checkout-capability.js";
 import { loadPaymentCapability } from "../services/ecommerce-payment-intent.service.js";
+import { readCheckoutChannel, readClientPlatform } from "../lib/phonepe-customer-checkout-init.js";
 
 /** Customer and staff HTTP handlers for advance ornament booking. Business rules live in the services. */
 
@@ -100,8 +101,8 @@ export const shopCreateBookingPaymentIntent = async (req, res) => {
     customerId: req.auth.id,
     bookingId: req.params.bookingId,
     redirectUrl: req.body.redirectUrl,
-    clientPlatform: req.body.clientPlatform,
-    checkoutChannel: req.body.checkoutChannel,
+    clientPlatform: req.body.clientPlatform ?? readClientPlatform(req.headers),
+    checkoutChannel: req.body.checkoutChannel ?? readCheckoutChannel(req.headers),
   });
   sendSuccess(res, { paymentIntent: result.paymentIntent }, {}, result.created ? 201 : 200);
 };
