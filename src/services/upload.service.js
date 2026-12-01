@@ -30,6 +30,17 @@ const RULES = Object.freeze({
 
 const ATTACHABLE_STATUSES = new Set([UploadStatus.UPLOADED, UploadStatus.ATTACHED]);
 
+/** Browser → S3 PUT needs bucket CORS; route file bytes through the API when using live storage. */
+function browserUploadViaApi() {
+  return env.PROVIDER_MODE !== "mock" && Boolean(String(env.S3_BUCKET ?? "").trim());
+}
+
+function uploadContentPutUrl(req, uploadId) {
+  const base = String(env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "");
+  const mount = String(req.baseUrl ?? env.API_PREFIX).replace(/\/$/, "");
+  return `${base}${mount}/uploads/${uploadId}/content`;
+}
+
 /** Synthetic tenant scope for Demo Builder logos uploaded by platform users (no live tenant yet). */
 export const PLATFORM_DEMO_UPLOAD_TENANT_ID = "platform";
 
@@ -37,11 +48,13 @@ export function uploadViewPath(uploadId) {
   return `/uploads/${uploadId}`;
 }
 
+/** Direct S3 HTTPS only when objects are world-readable (bucket policy). Production media bucket is private — use presigned URLs via `/uploads/:id`. */
 export function usePublicS3CatalogUrls() {
   return (
     env.PROVIDER_MODE !== "mock"
     && Boolean(String(env.S3_BUCKET ?? "").trim())
     && env.S3_PUBLIC_OBJECT_URLS === true
+    && env.S3_CATALOG_PUBLIC_READ === true
   );
 }
 
@@ -90,7 +103,9 @@ export async function presignUpload(req) {
     objectKey,
     expiresAt,
   });
-  const uploadUrl = await storageProvider.presignUpload({ objectKey, contentType: upload.contentType });
+  const uploadUrl = browserUploadViaApi()
+    ? uploadContentPutUrl(req, id)
+    : await storageProvider.presignUpload({ objectKey, contentType: upload.contentType });
   return {
     uploadId: id,
     uploadUrl,
@@ -177,17 +192,7 @@ export async function completePlatformDemoLogo(req) {
   return { uploadId: upload._id, status: upload.status, viewUrl: uploadViewPath(upload._id) };
 }
 
-/**
- * Browser PUTs the raw file body here (same flow as S3 presign). The API streams it to S3 so
- * localhost does not depend on bucket CORS. Used as `uploadUrl` from presignPlatformDemoLogo.
- */
-export async function putPlatformDemoLogoContent(req) {
-  const uploadId = req.params.uploadId;
-  const upload = await Upload.findOne({
-    _id: uploadId,
-    tenantId: PLATFORM_DEMO_UPLOAD_TENANT_ID,
-    purpose: UploadPurpose.TENANT_LOGO,
-  });
+async function putReservedUploadBytes(req, upload) {
   if (!upload) throw errors.notFound("Upload");
   if (upload.ownerId !== req.auth.id) throw errors.forbidden("You can only upload to your own reservation.");
   if (upload.status === UploadStatus.UPLOADED || upload.status === UploadStatus.ATTACHED) {
@@ -215,6 +220,24 @@ export async function putPlatformDemoLogoContent(req) {
     contentType: upload.contentType,
   });
   return { uploadId: upload._id, receivedBytes: body.length };
+}
+
+/** Tenant customer / staff / admin presign → PUT bytes here; API writes to S3 (no bucket CORS). */
+export async function putUploadContent(req) {
+  const uploadId = req.params.uploadId;
+  const upload = await Upload.findOne({ _id: uploadId, tenantId: req.auth.tenantId });
+  return putReservedUploadBytes(req, upload);
+}
+
+/** Demo Builder logos (platform tenant scope). */
+export async function putPlatformDemoLogoContent(req) {
+  const uploadId = req.params.uploadId;
+  const upload = await Upload.findOne({
+    _id: uploadId,
+    tenantId: PLATFORM_DEMO_UPLOAD_TENANT_ID,
+    purpose: UploadPurpose.TENANT_LOGO,
+  });
+  return putReservedUploadBytes(req, upload);
 }
 
 function sniffContentType(body) {

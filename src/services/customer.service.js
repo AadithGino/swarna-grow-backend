@@ -53,6 +53,7 @@ import { canonicalMobile, mobileLookupVariants } from "../lib/mobile.js";
 import { appErrorFromDuplicateKey } from "../lib/mongo-duplicate.js";
 import { enrichCustomerKycRecord } from "../lib/customer-kyc-enrichment.js";
 import { attachLedgerTotals, schemeAgentCollectPreview } from "./scheme.service.js";
+import { buildAgentCollectPreviews } from "./payment.service.js";
 import { reserveActiveCustomerSeat, releaseActiveCustomerSeat } from "../lib/tenant-customer-capacity.js";
 
 const STATUS_LABELS = { ACTIVE: "Active", BLOCKED: "Blocked", INACTIVE: "Inactive" };
@@ -411,7 +412,7 @@ export async function listCustomers(req) {
     }
   }
   const activeWithTotals = await attachLedgerTotals(req.auth.tenantId, allActiveSchemeRows);
-  const previewById = new Map(activeWithTotals.map((row) => [row._id, schemeAgentCollectPreview(row)]));
+  const previewById = await buildAgentCollectPreviews(req.auth.tenantId, activeWithTotals);
 
   result.data = result.data.map((customer) => {
     const branch = branchMap.get(customer.branchId);
@@ -591,7 +592,10 @@ export async function customer360(req) {
   const paymentCount = countAllocatedBusinessPayments(payments);
   const activeSchemesRaw = schemes.filter((row) => ["ACTIVE", "LOCKED", "DEFAULTED"].includes(row.status));
   const activeSchemesWithTotals = await attachLedgerTotals(customer.tenantId, activeSchemesRaw);
-  const activeSchemes = activeSchemesWithTotals.map(schemeAgentCollectPreview);
+  const previewById = await buildAgentCollectPreviews(customer.tenantId, activeSchemesWithTotals);
+  const activeSchemes = activeSchemesWithTotals.map(
+    (row) => previewById.get(row._id) ?? schemeAgentCollectPreview(row),
+  );
   const calendarToday = today();
   let nextDue = null;
   let overduePaise = 0;

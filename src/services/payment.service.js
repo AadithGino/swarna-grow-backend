@@ -44,6 +44,7 @@ import { withTransaction } from "../lib/transaction.js";
 import { today } from "../lib/date.js";
 import { assertPlatformCapability } from "../lib/feature-entitlements.js";
 import { env } from "../config/env.js";
+import { clampPayableQuoteToPhonePe } from "../lib/phonepe-checkout-limits.js";
 import { logger } from "../config/logger.js";
 import { writeAudit } from "./audit.service.js";
 import {
@@ -353,6 +354,213 @@ export function quoteAfterPendingIntentReservation(quote, reservedPaise = 0) {
   };
 }
 
+/** Whether pending online intents block a concurrent manual (staff) payment for this quote. */
+export async function sumPendingFlexibleIntentReservationPaise(tenantId, schemeId, targetCycle, session) {
+  if (!targetCycle) return 0;
+  const aggregate = PaymentIntent.aggregate([
+    {
+      $match: {
+        tenantId,
+        schemeId,
+        targetCycle,
+        status: PaymentIntentStatus.PENDING,
+        reservationExpiresAt: { $gt: new Date() },
+      },
+    },
+    { $group: { _id: null, amountPaise: { $sum: "$amountPaise" } } },
+  ]);
+  if (session) aggregate.session(session);
+  const rows = await aggregate;
+  return rows[0]?.amountPaise ?? 0;
+}
+
+/** Raw payableRange plus pending intent reservation (customer, staff, public links). */
+export async function payableRangeWithReservations(req, schemeInput, options = {}) {
+  const quote = await payableRange(req, schemeInput, options);
+  const scheme = schemeInput ?? { _id: req.params?.schemeId, tenantId: req.auth?.tenantId };
+  const schemeId = scheme._id ?? req.params?.schemeId ?? req.body?.schemeId;
+  const tenantId = scheme.tenantId ?? req.auth?.tenantId;
+  let adjusted = quote;
+  if (quote.targetCycle && quote.model === "FLEXIBLE" && schemeId) {
+    const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
+      tenantId,
+      schemeId,
+      quote.targetCycle,
+      options.session,
+    );
+    adjusted = quoteAfterPendingIntentReservation(quote, reservedPaise);
+  }
+  if (!tenantId || options.applyPhonePeCheckoutLimit !== true) {
+    return adjusted;
+  }
+  return applyPhonePeCheckoutLimitToQuote(adjusted, tenantId, options.phonePeEnvironment);
+}
+
+/** Quote after flex reservation + PhonePe per-checkout ceiling (online validation). */
+export async function sumPendingFlexibleIntentReservationsByTarget(tenantId, schemeIds) {
+  if (!schemeIds?.length) return new Map();
+  const now = new Date();
+  const rows = await PaymentIntent.aggregate([
+    {
+      $match: {
+        tenantId,
+        schemeId: { $in: schemeIds },
+        status: PaymentIntentStatus.PENDING,
+        reservationExpiresAt: { $gt: now },
+      },
+    },
+    {
+      $group: {
+        _id: { schemeId: "$schemeId", targetCycle: "$targetCycle" },
+        amountPaise: { $sum: "$amountPaise" },
+      },
+    },
+  ]);
+  const map = new Map();
+  for (const row of rows) {
+    map.set(`${row._id.schemeId}:${row._id.targetCycle}`, row.amountPaise);
+  }
+  return map;
+}
+
+/** Staff/agent lists: payable-range-aligned collect preview (batched pending-intent lookup). */
+export async function buildAgentCollectPreviews(tenantId, schemes) {
+  if (!schemes?.length) return new Map();
+  const flexIds = schemes
+    .filter((row) => row.paymentPattern === "FLEXIBLE")
+    .map((row) => row._id);
+  const reservationMap = await sumPendingFlexibleIntentReservationsByTarget(tenantId, flexIds);
+  const {
+    payableRange,
+    schemeAgentCollectPreview,
+    applyQuoteToAgentCollectPreview,
+  } = await import("./scheme.service.js");
+  const pairs = await Promise.all(
+    schemes.map(async (scheme) => {
+      const fakeReq = {
+        auth: { tenantId },
+        params: { schemeId: scheme._id },
+        query: {},
+        body: {},
+      };
+      try {
+        let quote = await payableRange(fakeReq, scheme);
+        if (scheme.paymentPattern === "FLEXIBLE" && quote.targetCycle) {
+          const reserved =
+            reservationMap.get(`${scheme._id}:${quote.targetCycle}`) ?? 0;
+          quote = quoteAfterPendingIntentReservation(quote, reserved);
+        }
+        return [scheme._id, applyQuoteToAgentCollectPreview(scheme, quote)];
+      } catch {
+        return [scheme._id, schemeAgentCollectPreview(scheme)];
+      }
+    }),
+  );
+  return new Map(pairs);
+}
+
+export async function payableQuoteForOnlineCheckout(quote, tenantId, { schemeId, reservedPaise, session, phonePeEnvironment } = {}) {
+  let adjusted = quote;
+  if (quote?.model === "FLEXIBLE" && quote?.targetCycle && schemeId) {
+    const reserved =
+      reservedPaise
+      ?? (await sumPendingFlexibleIntentReservationPaise(
+        tenantId,
+        schemeId,
+        quote.targetCycle,
+        session,
+      ));
+    adjusted = quoteAfterPendingIntentReservation(quote, reserved);
+  }
+  return applyPhonePeCheckoutLimitToQuote(adjusted, tenantId, phonePeEnvironment);
+}
+
+/** Re-reserve flex enrol checkout when idempotent replay references a dead intent/payment. */
+export async function repairEnrolFlexCheckoutReservation(req, enrolled, reserved) {
+  const intentId = reserved?.intent?._id;
+  if (!intentId) return reserved;
+  const intent = await PaymentIntent.findById(intentId).lean();
+  const payment = reserved.paymentId
+    ? await Payment.findById(reserved.paymentId).lean()
+    : intent?.paymentId
+      ? await Payment.findById(intent.paymentId).lean()
+      : null;
+  const intentAlive =
+    intent?.status === PaymentIntentStatus.PENDING
+    && intent.reservationExpiresAt > new Date();
+  const paymentAlive = payment?.status === PaymentStatus.PENDING;
+  if (intentAlive && paymentAlive) return reserved;
+
+  const schemeId = enrolled._id ?? enrolled.id;
+  const scheme = await Scheme.findOne({
+    _id: schemeId,
+    tenantId: req.auth.tenantId,
+    customerId: req.auth.id,
+    status: SchemeStatus.PENDING_PAYMENT,
+  }).lean();
+  if (!scheme) return reserved;
+
+  const quoteReq = {
+    auth: req.auth,
+    params: { schemeId },
+    query: {},
+    body: {},
+    scope: { tenantId: req.auth.tenantId, customerId: req.auth.id },
+  };
+  const quote = await payableRangeWithReservations(quoteReq, scheme, {
+    applyPhonePeCheckoutLimit: true,
+  });
+  const payReq = {
+    auth: req.auth,
+    scope: { tenantId: req.auth.tenantId, customerId: req.auth.id },
+    params: { schemeId },
+    body: {
+      schemeId,
+      amountPaise:
+        Number(reserved.intent?.amountPaise) || Number(scheme.installmentAmountPaise),
+      targetCycle: quote.targetCycle ?? reserved.intent?.targetCycle,
+      expectedPositionVersion: quote.positionVersion ?? scheme.positionVersion ?? 0,
+      redirectUrl: req.body?.redirectUrl,
+    },
+  };
+  return withTransaction((session) => reservePaymentIntentInSession(session, payReq));
+}
+
+export async function rollbackFailedPaymentIntentReservation(reserved, error) {
+  const schemeId = reserved.intent?.schemeId;
+  if (!reserved?.intent?._id || !reserved?.paymentId || !schemeId) return;
+  await withTransaction(async (session) => {
+    await PaymentIntent.updateOne(
+      { _id: reserved.intent._id, status: PaymentIntentStatus.PENDING },
+      { $set: { status: PaymentIntentStatus.FAILED }, $inc: { version: 1 } },
+      { session },
+    );
+    await Payment.updateOne(
+      { _id: reserved.paymentId, status: PaymentStatus.PENDING },
+      {
+        $set: {
+          status: PaymentStatus.FAILED,
+          providerPayload: { initiationError: error?.message ?? "INITIATION_FAILED" },
+        },
+      },
+      { session },
+    );
+    await Scheme.updateOne(
+      { _id: schemeId },
+      { $inc: { positionVersion: 1, version: 1 } },
+      { session },
+    );
+  });
+}
+
+export function flexibleOnlineReservationBlocksManualPayment(quote, reservedPaise, amountPaise) {
+  if (quote?.phase === "FLEXIBLE" && quote?.model === "FLEXIBLE") {
+    return false;
+  }
+  const adjusted = quoteAfterPendingIntentReservation(quote, reservedPaise ?? 0);
+  return amountPaise > adjusted.maxPayablePaise;
+}
+
 function assertExpectedPositionVersion(scheme, quote, body) {
   if (scheme.paymentPattern !== "FLEXIBLE") return;
   let expected = readExpectedPositionVersion(body);
@@ -417,6 +625,15 @@ async function gatewayCredentials(tenantId) {
   const { resolvePhonePeCredentials } =
     await import("../integrations/phonepe.provider.js");
   return resolvePhonePeCredentials(tenant) ?? {};
+}
+
+async function applyPhonePeCheckoutLimitToQuote(quote, tenantId, phonePeEnvironment) {
+  if (!quote || !tenantId) return quote;
+  const environment =
+    phonePeEnvironment
+    ?? (await gatewayCredentials(tenantId))?.environment
+    ?? env.PHONEPE_ENV;
+  return clampPayableQuoteToPhonePe(quote, environment);
 }
 
 /** In mock provider mode, simulate webhook completion when the customer polls status. */
@@ -498,9 +715,15 @@ async function recordPaymentInSession(session, req, override) {
   try {
     const { resolveInternalPayableReferenceDate } =
       await import("../lib/payment-reference-date-override.js");
-    quote = await payableRange(req, scheme.toObject(), {
-      referenceDate: resolveInternalPayableReferenceDate(override),
-    });
+    const referenceDate = resolveInternalPayableReferenceDate(override);
+    quote =
+      scheme.paymentPattern === "FLEXIBLE"
+        ? await payableRangeWithReservations(req, scheme.toObject(), {
+            referenceDate,
+            session,
+            applyPhonePeCheckoutLimit: false,
+          })
+        : await payableRange(req, scheme.toObject(), { referenceDate });
   } catch (error) {
     if (!gatewayLateSuccess) throw error;
     quote = null;
@@ -557,42 +780,6 @@ async function recordPaymentInSession(session, req, override) {
       if (!gatewayLateSuccess) throw error;
       quote = null;
     }
-  }
-  if (
-    quote?.payable &&
-    !override.gateway &&
-    scheme.paymentPattern === "FLEXIBLE"
-  ) {
-    const pending = await PaymentIntent.aggregate([
-      {
-        $match: {
-          tenantId: scheme.tenantId,
-          schemeId: scheme._id,
-          targetCycle: req.body.targetCycle,
-          status: PaymentIntentStatus.PENDING,
-          reservationExpiresAt: { $gt: new Date() },
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          amountPaise: { $sum: "$amountPaise" },
-          intentIds: { $push: "$_id" },
-        },
-      },
-    ]).session(session);
-    if (
-      (pending[0]?.amountPaise ?? 0) + req.body.amountPaise >
-      quote.maxPayablePaise
-    )
-      throw errors.business(
-        "PAYMENT_CONFIRMATION_PENDING",
-        "A pending online payment is reserving part of this cycle's allowance.",
-        {
-          blockingIntentIds: pending[0]?.intentIds ?? [],
-          reservedPaise: pending[0]?.amountPaise ?? 0,
-        },
-      );
   }
   if (
     !gatewayLateSuccess &&
@@ -1106,6 +1293,25 @@ export async function reversePayment(req) {
     }
     const scheme = await Scheme.findById(payment.schemeId).session(session);
     if (!scheme) throw errors.notFound("Scheme");
+    if (scheme.planSnapshot?.schemePurchaseRules) {
+      const { aggregateReservationNetSpend, loadSchemeReservations } =
+        await import("../lib/ecommerce-scheme-net-spend.js");
+      const reservations = await loadSchemeReservations(
+        payment.tenantId,
+        payment.schemeId,
+      );
+      const reserved = aggregateReservationNetSpend(reservations);
+      if ((reserved.heldUnits ?? 0) > 0) {
+        throw errors.business(
+          "PAYMENT_REVERSAL_BLOCKED_BY_SHOP",
+          "Shop orders are holding scheme balance. Wait for fulfilment or cancel reservations before reversing this payment.",
+          {
+            basis: reserved.basis,
+            heldUnits: reserved.heldUnits,
+          },
+        );
+      }
+    }
     if (
       scheme.status === SchemeStatus.REDEEMED ||
       scheme.status === SchemeStatus.CLOSED_PREMATURE ||
@@ -1311,22 +1517,17 @@ export async function reservePaymentLinkInSession(
   if (scheme.paymentPattern === "FLEXIBLE") {
     assertExpectedPositionVersion(scheme, quote, req.body);
     await assertMaxPaymentsPerCycle({ scheme, targetCycle, session });
-    const reservations = await PaymentIntent.aggregate([
-      {
-        $match: {
-          tenantId: scheme.tenantId,
-          schemeId: scheme._id,
-          targetCycle,
-          status: PaymentIntentStatus.PENDING,
-          reservationExpiresAt: { $gt: new Date() },
-        },
-      },
-      { $group: { _id: null, amountPaise: { $sum: "$amountPaise" } } },
-    ]).session(session);
-    const available = quoteAfterPendingIntentReservation(
-      quote,
-      reservations[0]?.amountPaise ?? 0,
+    const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
+      scheme.tenantId,
+      scheme._id,
+      targetCycle,
+      session,
     );
+    const available = await payableQuoteForOnlineCheckout(quote, scheme.tenantId, {
+      schemeId: scheme._id,
+      reservedPaise,
+      session,
+    });
     checkAmount(available, req.body.amountPaise);
     scheme.positionVersion += 1;
     scheme.version += 1;
@@ -1363,7 +1564,8 @@ export async function reservePaymentLinkInSession(
     positionVersion = reserved.positionVersion;
     targetCycle = `inst:${intent.fixedFromInstallment}-${intent.fixedThroughInstallment}`;
   } else {
-    checkAmount(quote, req.body.amountPaise);
+    const available = await applyPhonePeCheckoutLimitToQuote(quote, scheme.tenantId);
+    checkAmount(available, req.body.amountPaise);
   }
   const link = (
     await PaymentLink.create(
@@ -1539,20 +1741,17 @@ export async function reservePaymentIntentInSession(session, req) {
   const targetCycle = quote.targetCycle;
   assertExpectedPositionVersion(scheme, quote, req.body);
   await assertMaxPaymentsPerCycle({ scheme, targetCycle, session });
-  const reservations = await PaymentIntent.aggregate([
-    {
-      $match: {
-        tenantId: scheme.tenantId,
-        schemeId: scheme._id,
-        targetCycle,
-        status: PaymentIntentStatus.PENDING,
-        reservationExpiresAt: { $gt: new Date() },
-      },
-    },
-    { $group: { _id: null, amountPaise: { $sum: "$amountPaise" } } },
-  ]).session(session);
-  const reservedPaise = reservations[0]?.amountPaise ?? 0;
-  const availableQuote = quoteAfterPendingIntentReservation(quote, reservedPaise);
+  const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
+    scheme.tenantId,
+    scheme._id,
+    targetCycle,
+    session,
+  );
+  const availableQuote = await payableQuoteForOnlineCheckout(quote, scheme.tenantId, {
+    schemeId: scheme._id,
+    reservedPaise,
+    session,
+  });
   checkAmount(availableQuote, req.body.amountPaise);
   scheme.positionVersion += 1;
   scheme.version += 1;
@@ -1686,34 +1885,51 @@ async function renewFlexibleLinkReservation(link) {
   return withTransaction(async (session) => {
     const scheme = await Scheme.findById(link.schemeId).session(session);
     if (!scheme) throw errors.notFound("Scheme");
+    if (link.paymentIntentId) {
+      const superseded = await PaymentIntent.findOneAndUpdate(
+        {
+          _id: link.paymentIntentId,
+          tenantId: link.tenantId,
+          status: PaymentIntentStatus.PENDING,
+        },
+        { $set: { status: PaymentIntentStatus.FAILED }, $inc: { version: 1 } },
+        { session },
+      );
+      if (superseded?.paymentId) {
+        await Payment.updateOne(
+          {
+            _id: superseded.paymentId,
+            tenantId: link.tenantId,
+            status: PaymentStatus.PENDING,
+          },
+          {
+            $set: {
+              status: PaymentStatus.FAILED,
+              providerPayload: { supersededByLinkRenew: true },
+            },
+          },
+          { session },
+        );
+      }
+    }
     const fakeReq = {
       auth: { tenantId: link.tenantId },
       query: { targetCycle: link.targetCycle },
       body: { targetCycle: link.targetCycle },
     };
     const quote = await payableRange(fakeReq, scheme.toObject());
-    const reservations = await PaymentIntent.aggregate([
-      {
-        $match: {
-          tenantId: link.tenantId,
-          schemeId: link.schemeId,
-          targetCycle: link.targetCycle,
-          status: PaymentIntentStatus.PENDING,
-          reservationExpiresAt: { $gt: new Date() },
-        },
-      },
-      { $group: { _id: null, amountPaise: { $sum: "$amountPaise" } } },
-    ]).session(session);
-    checkAmount(
-      {
-        ...quote,
-        maxPayablePaise: Math.max(
-          0,
-          quote.maxPayablePaise - (reservations[0]?.amountPaise ?? 0),
-        ),
-      },
-      link.amountPaise,
+    const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
+      link.tenantId,
+      link.schemeId,
+      link.targetCycle,
+      session,
     );
+    const adjusted = await payableQuoteForOnlineCheckout(quote, link.tenantId, {
+      schemeId: link.schemeId,
+      reservedPaise,
+      session,
+    });
+    checkAmount(adjusted, link.amountPaise);
     scheme.positionVersion += 1;
     scheme.version += 1;
     await scheme.save({ session });
@@ -1945,28 +2161,7 @@ export async function createPaymentIntent(req) {
   try {
     return await initiateProviderForReservedIntent(req, reserved);
   } catch (error) {
-    await withTransaction(async (session) => {
-      await PaymentIntent.updateOne(
-        { _id: reserved.intent._id, status: PaymentIntentStatus.PENDING },
-        { $set: { status: PaymentIntentStatus.FAILED }, $inc: { version: 1 } },
-        { session },
-      );
-      await Payment.updateOne(
-        { _id: reserved.paymentId, status: PaymentStatus.PENDING },
-        {
-          $set: {
-            status: PaymentStatus.FAILED,
-            providerPayload: { initiationError: error.message },
-          },
-        },
-        { session },
-      );
-      await Scheme.updateOne(
-        { _id: reserved.intent.schemeId },
-        { $inc: { positionVersion: 1, version: 1 } },
-        { session },
-      );
-    });
+    await rollbackFailedPaymentIntentReservation(reserved, error);
     throw error;
   }
 }
@@ -1989,20 +2184,17 @@ export async function createSdkPaymentIntent(req) {
     const targetCycle = quote.targetCycle;
     assertExpectedPositionVersion(scheme, quote, req.body);
     await assertMaxPaymentsPerCycle({ scheme, targetCycle, session });
-    const reservations = await PaymentIntent.aggregate([
-      {
-        $match: {
-          tenantId: scheme.tenantId,
-          schemeId: scheme._id,
-          targetCycle,
-          status: PaymentIntentStatus.PENDING,
-          reservationExpiresAt: { $gt: new Date() },
-        },
-      },
-      { $group: { _id: null, amountPaise: { $sum: "$amountPaise" } } },
-    ]).session(session);
-    const reservedPaise = reservations[0]?.amountPaise ?? 0;
-    const availableQuote = quoteAfterPendingIntentReservation(quote, reservedPaise);
+    const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
+      scheme.tenantId,
+      scheme._id,
+      targetCycle,
+      session,
+    );
+    const availableQuote = await payableQuoteForOnlineCheckout(quote, scheme.tenantId, {
+      schemeId: scheme._id,
+      reservedPaise,
+      session,
+    });
     checkAmount(availableQuote, req.body.amountPaise);
     scheme.positionVersion += 1;
     scheme.version += 1;
@@ -2101,28 +2293,7 @@ export async function createSdkPaymentIntent(req) {
       status: provider.status,
     };
   } catch (error) {
-    await withTransaction(async (session) => {
-      await PaymentIntent.updateOne(
-        { _id: reserved.intent._id, status: PaymentIntentStatus.PENDING },
-        { $set: { status: PaymentIntentStatus.FAILED }, $inc: { version: 1 } },
-        { session },
-      );
-      await Payment.updateOne(
-        { _id: reserved.paymentId, status: PaymentStatus.PENDING },
-        {
-          $set: {
-            status: PaymentStatus.FAILED,
-            providerPayload: { initiationError: error.message },
-          },
-        },
-        { session },
-      );
-      await Scheme.updateOne(
-        { _id: reserved.intent.schemeId },
-        { $inc: { positionVersion: 1, version: 1 } },
-        { session },
-      );
-    });
+    await rollbackFailedPaymentIntentReservation(reserved, error);
     throw error;
   }
 }

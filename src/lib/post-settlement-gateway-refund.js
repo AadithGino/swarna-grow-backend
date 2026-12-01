@@ -2,6 +2,7 @@ import { LedgerEntryType } from "../constants/enums.js";
 import { createId } from "./ids.js";
 import { LedgerEntry, PostSettlementRefundCase } from "../models/index.js";
 import { nextSchemeLedgerSequence } from "../services/sequence.service.js";
+import { rebuildSchemeProjection } from "../services/scheme.service.js";
 import { ensurePostSettlementRefundCase } from "../services/post-settlement-refund-case.service.js";
 
 /**
@@ -63,6 +64,14 @@ export async function recordPostSettlementGatewayRefund({
     Number(scheme.postSettlementRefundedPaise ?? 0) + refundAmountPaise;
   scheme.postSettlementRefundedWeightMg =
     Number(scheme.postSettlementRefundedWeightMg ?? 0) + weightDeltaMg;
+  const entries = await LedgerEntry.find({
+    tenantId: payment.tenantId,
+    schemeId: payment.schemeId,
+  })
+    .sort({ sequence: 1 })
+    .session(session)
+    .lean();
+  rebuildSchemeProjection(scheme, entries);
   scheme.version = Number(scheme.version ?? 0) + 1;
   await scheme.save({ session });
 

@@ -1,6 +1,7 @@
 import { sendList, sendSuccess } from "../lib/response.js";
 import * as plans from "../services/plan.service.js";
 import * as schemes from "../services/scheme.service.js";
+import { payableRangeWithReservations } from "../services/payment.service.js";
 import { maturityProjectionForScheme } from "../services/maturity-projection.service.js";
 
 export const listPlans = (consumer = "admin") => async (req, res) => sendList(res, await plans.listPlans(req, consumer));
@@ -18,7 +19,8 @@ export const schemeAnalytics = async (req, res) =>
   sendSuccess(res, await schemes.schemeAnalytics(req));
 export const listSchemes = async (req, res) => sendList(res, await schemes.listSchemes(req));
 export const getScheme = async (req, res) => sendSuccess(res, await schemes.getScheme(req));
-export const payableRange = async (req, res) => sendSuccess(res, await schemes.payableRange(req));
+export const payableRange = async (req, res) =>
+  sendSuccess(res, await payableRangeWithReservations(req, undefined, { applyPhonePeCheckoutLimit: true }));
 export const ledger = async (req, res) => sendList(res, await schemes.getLedger(req));
 export const passbook = async (req, res) => sendSuccess(res, await schemes.getPassbook(req));
 export const maturityProjection = async (req, res) =>

@@ -557,7 +557,10 @@ async function runFlexibleLockReminders({ tenant, config, today, lease, budget }
           skipped += 1;
           continue;
         }
-        const lockDate = addMonthsClamped(scheme.startDate, freeCycles).format("YYYY-MM-DD");
+        const lastFreeCycle = (scheme.cycles ?? [])[freeCycles - 1];
+        const lockDate =
+          lastFreeCycle?.expiresAt ??
+          addMonthsClamped(scheme.startDate, freeCycles).format("YYYY-MM-DD");
         for (const offset of offsets) {
           if (ymdAddDays(lockDate, offset.days) !== today) continue;
           const { push } = evaluateReminderChannels({

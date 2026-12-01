@@ -134,6 +134,7 @@ export function parseEnv(source = process.env) {
     S3_KEY_PREFIX: z.string().default(""),
     S3_PUBLIC_BASE_URL: z.string().default(""),
     S3_PUBLIC_OBJECT_URLS: booleanString,
+    S3_CATALOG_PUBLIC_READ: booleanString,
     S3_ACCESS_KEY_ID: z.string().default(""), S3_SECRET_ACCESS_KEY: z.string().default(""),     FCM_PROJECT_ID: z.string().default(""),
     FCM_SERVICE_ACCOUNT_JSON: z.string().default(""),
     FCM_SHARED_PROJECT_ENABLED: booleanString,

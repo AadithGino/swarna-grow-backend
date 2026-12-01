@@ -120,6 +120,10 @@ adminOperationsRouter.post(
     }),
   ),
 );
+adminOperationsRouter.put(
+  "/push/uploads/:uploadId/content",
+  ...guarded(Permission.MESSAGE_SEND, asyncHandler(upload.putContent)),
+);
 adminOperationsRouter.post(
   "/push/uploads/:uploadId/complete",
   ...guarded(

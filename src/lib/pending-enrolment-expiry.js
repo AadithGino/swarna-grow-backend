@@ -1,5 +1,11 @@
-import { AuditEntityType, PaymentStatus, SchemeStatus } from "../constants/enums.js";
-import { OutboxEvent, Payment, Scheme } from "../models/index.js";
+import {
+  AuditEntityType,
+  LinkStatus,
+  PaymentIntentStatus,
+  PaymentStatus,
+  SchemeStatus,
+} from "../constants/enums.js";
+import { OutboxEvent, Payment, PaymentIntent, PaymentLink, Scheme } from "../models/index.js";
 import { withTransaction } from "./transaction.js";
 
 async function expirePendingEnrolmentCore({ session, tenantId, schemeId, req }) {
@@ -23,6 +29,25 @@ async function expirePendingEnrolmentCore({ session, tenantId, schemeId, req }) 
     status: PaymentStatus.PENDING,
   }).session(session);
   if (hasPending) return { expired: false, reason: "PENDING_PAYMENT" };
+  const now = new Date();
+  const hasOpenCheckoutLink = await PaymentLink.exists({
+    tenantId,
+    schemeId,
+    status: { $nin: [LinkStatus.PAID, LinkStatus.EXPIRED, LinkStatus.CANCELLED] },
+    expiresAt: { $gt: now },
+  }).session(session);
+  if (hasOpenCheckoutLink) {
+    return { expired: false, reason: "PENDING_PAYMENT_LINK" };
+  }
+  const hasOpenPaymentIntent = await PaymentIntent.exists({
+    tenantId,
+    schemeId,
+    status: PaymentIntentStatus.PENDING,
+    reservationExpiresAt: { $gt: now },
+  }).session(session);
+  if (hasOpenPaymentIntent) {
+    return { expired: false, reason: "PENDING_PAYMENT_INTENT" };
+  }
   scheme.status = SchemeStatus.ENROLMENT_EXPIRED;
   scheme.version += 1;
   await scheme.save({ session });

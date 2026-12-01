@@ -102,6 +102,10 @@ staffRouter.post(
     }),
   ),
 );
+staffRouter.put(
+  "/uploads/:uploadId/content",
+  ...guarded(Permission.CUSTOMER_KYC, asyncHandler(upload.putContent)),
+);
 staffRouter.post(
   "/uploads/:uploadId/complete",
   ...guarded(

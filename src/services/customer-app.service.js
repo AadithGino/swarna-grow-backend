@@ -4,7 +4,6 @@ import {
   LedgerEntry,
   Message,
   Payment,
-  PaymentIntent,
   PaymentLink,
   Redemption,
   Scheme,
@@ -34,8 +33,8 @@ import {
 } from "../lib/customer-app-dto.js";
 import { moneyRef, weightRef, rateRef } from "../lib/money.js";
 import { monthKey, today } from "../lib/date.js";
-import { PaymentIntentStatus, SchemeStatus, RedemptionStatus, ValueBasis } from "../constants/enums.js";
-import { quoteAfterPendingIntentReservation } from "./payment.service.js";
+import { SchemeStatus, RedemptionStatus, ValueBasis } from "../constants/enums.js";
+import { payableRangeWithReservations } from "./payment.service.js";
 import * as schemes from "./scheme.service.js";
 import {
   mapCustomerPaymentListItem,
@@ -494,32 +493,13 @@ export async function getSchemeDetailForApp(req) {
 }
 
 export async function payableRangeForApp(req) {
-  const raw = await schemes.payableRange(req);
+  const quote = await payableRangeWithReservations(req, undefined, { applyPhonePeCheckoutLimit: true });
   const scheme = await Scheme.findOne({
     _id: req.params.schemeId,
     tenantId: req.auth.tenantId,
     customerId: req.auth.id,
   }).lean();
-  const targetCycle = raw.targetCycle;
-  const reservations = targetCycle
-    ? await PaymentIntent.aggregate([
-        {
-          $match: {
-            tenantId: req.auth.tenantId,
-            schemeId: req.params.schemeId,
-            targetCycle,
-            status: PaymentIntentStatus.PENDING,
-            reservationExpiresAt: { $gt: new Date() },
-          },
-        },
-        { $group: { _id: null, amountPaise: { $sum: "$amountPaise" } } },
-      ])
-    : [];
-  const adjusted = quoteAfterPendingIntentReservation(
-    raw,
-    reservations[0]?.amountPaise ?? 0,
-  );
-  return enrichPayableRange(adjusted, scheme);
+  return enrichPayableRange(quote, scheme);
 }
 
 export async function listSchemesForApp(req) {

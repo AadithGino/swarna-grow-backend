@@ -49,12 +49,13 @@ export async function assertDemoSessionStillValid({
 }
 
 /**
- * Cross-check used by authenticate(): an ordinary session must never resolve against a demo
- * tenant, and a demo session must never resolve against a live tenant (plan section 6.1).
+ * Cross-check used by authenticate(): ordinary customer OTP sessions must never resolve
+ * against a demo-only tenant. Demo-link sessions may use a live (go-live) tenant when it
+ * hosts showcase customers (`isDemo` on the customer row only).
  * @param {{ isDemoSession: boolean, tenantIsDemo: boolean }} params
  */
 export function assertDemoSessionTenantMatch({ isDemoSession, tenantIsDemo }) {
-  if (Boolean(isDemoSession) !== Boolean(tenantIsDemo)) {
+  if (!isDemoSession && tenantIsDemo) {
     throw errors.unauthenticated("This session does not match its tenant.");
   }
 }

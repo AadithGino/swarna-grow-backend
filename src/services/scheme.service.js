@@ -843,7 +843,7 @@ export async function createEnrolmentInSession(req, validation, session) {
     txValidation.firstInstallmentMode,
   );
   const number = await nextSequence(req.auth.tenantId, "scheme", session);
-  const startDate = today();
+  const startDate = req.body.startDate ?? today();
   const maturityDate = addMonthsClamped(
     startDate,
     txValidation.plan.durationMonths,
@@ -1019,10 +1019,21 @@ export async function customerEnrolWithCheckout(req) {
     }
     return { enrolled: scheme, reservedIntent, reservedLink };
   });
-  const { enrolled, reservedIntent, reservedLink } = committed;
+  let { enrolled, reservedIntent, reservedLink } = committed;
+  const reloadEnrolled = async () => {
+    const schemeId = enrolled._id ?? enrolled.id;
+    if (!schemeId) return enrolled;
+    return (await Scheme.findById(schemeId).lean()) ?? enrolled;
+  };
+  enrolled = await reloadEnrolled();
   if (reservedIntent) {
-    const { initiateProviderForReservedIntent } =
+    const { initiateProviderForReservedIntent, repairEnrolFlexCheckoutReservation } =
       await import("./payment.service.js");
+    reservedIntent = await repairEnrolFlexCheckoutReservation(
+      req,
+      enrolled,
+      reservedIntent,
+    );
     try {
       const checkout = await initiateProviderForReservedIntent(
         {
@@ -1032,7 +1043,11 @@ export async function customerEnrolWithCheckout(req) {
         },
         reservedIntent,
       );
-      return { enrolled, checkout, checkoutKind: "FLEXIBLE_PAYMENT_INTENT" };
+      return {
+        enrolled: await reloadEnrolled(),
+        checkout,
+        checkoutKind: "FLEXIBLE_PAYMENT_INTENT",
+      };
     } catch (error) {
       logger.error(
         {
@@ -1046,7 +1061,7 @@ export async function customerEnrolWithCheckout(req) {
         "Customer enrolment PhonePe initiation failed after local commit",
       );
       throw errors.dependency(
-        "Your scheme was saved but online payment could not be started. Retry enrolment to continue checkout.",
+        "Your scheme was saved but online payment could not be started. Retry enrolment with the same idempotency key to continue checkout.",
       );
     }
   }
@@ -1954,6 +1969,46 @@ export function schemeAgentCollectPreview(scheme) {
     remainingThisCyclePaise: cyclePreview?.remainingThisCyclePaise,
   };
 }
+
+/** Agent/staff card preview aligned with payable-range (incl. pending online reservations). */
+export function applyQuoteToAgentCollectPreview(scheme, quote) {
+  const preview = schemeAgentCollectPreview(scheme);
+  if (!quote) return preview;
+  const reserved = Number(quote.reservedPaise ?? 0);
+  const maxP = quote.maxPayablePaise ?? preview.payableMaxPaise;
+  const minP = quote.minPayablePaise ?? preview.nextAmountPaise;
+  const remaining = quote.remainingPaise ?? maxP;
+  const payable =
+    quote.payable !== false && Number(maxP ?? 0) > 0;
+  let payableLabel = preview.payableLabel;
+  if (!payable && quote.maxReason === "CYCLE_CAP_REACHED") {
+    payableLabel = "Cycle complete";
+  } else if (reserved > 0 && quote.phase === "CAPPED") {
+    payableLabel = "This cycle";
+  }
+  const cycleCap = quote.capPaise ?? preview.cycleCapPaise;
+  const paidThis = quote.paidPaise ?? preview.paidThisCyclePaise;
+  const progressLabel =
+    cycleCap != null && paidThis != null && remaining != null
+      ? `${moneyField(paidThis).amountDisplay} of ${moneyField(cycleCap).amountDisplay} this cycle · ${moneyField(remaining).amountDisplay} remaining${
+          reserved > 0 ? ` (${moneyField(reserved).amountDisplay} pending online)` : ""
+        }`
+      : preview.progressLabel;
+  return {
+    ...preview,
+    payable,
+    payableLabel,
+    nextAmountPaise: payable ? Math.min(Number(minP ?? 0), Number(maxP ?? 0)) || minP : undefined,
+    payableMaxPaise: payable ? maxP : 0,
+    targetCycle: quote.targetCycle ?? preview.targetCycle,
+    cycleCapPaise: cycleCap,
+    paidThisCyclePaise: paidThis,
+    remainingThisCyclePaise: remaining,
+    reservedPaiseOnline: reserved,
+    progressLabel,
+  };
+}
+
 /** Attach ledger-backed totals for customer scheme cards (list/home). */
 export function attachLedgerTotalsFromEntries(schemeRows, entries) {
   if (!schemeRows?.length) return schemeRows ?? [];
@@ -2141,8 +2196,8 @@ export async function payableRange(req, schemeInput, options = {}) {
         quote.maxPaymentPerTransactionPaise ?? null,
       suggestedPaise: quote.suggestedPaise ?? quote.minPayablePaise,
       expectedVersion: scheme.version,
-      expectedPositionVersion: scheme.version,
-      positionVersion: scheme.version,
+      expectedPositionVersion: scheme.positionVersion ?? scheme.version,
+      positionVersion: scheme.positionVersion ?? scheme.version,
       reservedPaise,
       remainingPayablePaise:
         quote.remainingPayablePaise ?? quote.maxPayablePaise,
@@ -2272,7 +2327,6 @@ export async function payableRange(req, schemeInput, options = {}) {
 const FLEXIBLE_LOCK_ELIGIBLE_STATUSES = new Set([
   SchemeStatus.ACTIVE,
   SchemeStatus.LOCKED,
-  SchemeStatus.DEFAULTED,
 ]);
 
 export async function applyFlexibleLock(req, internal = {}) {

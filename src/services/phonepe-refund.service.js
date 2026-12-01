@@ -146,11 +146,18 @@ async function loadOrCreatePaymentRefund({
   if (refund) return refund;
 
   if (!validatedAmount) return null;
-  const amountPaiseForCreate = validatedAmount;
+  const remainingRefundablePaise = Math.max(
+    0,
+    Number(payment.amountPaise) - Number(payment.refundedAmountPaise ?? 0),
+  );
+  const amountPaiseForCreate = Math.min(
+    Number(validatedAmount),
+    remainingRefundablePaise,
+  );
   if (
     !Number.isSafeInteger(amountPaiseForCreate)
     || amountPaiseForCreate <= 0
-    || amountPaiseForCreate > netAmountPaiseFromDoc(payment)
+    || amountPaiseForCreate > remainingRefundablePaise
   ) {
     return null;
   }

@@ -162,6 +162,10 @@ adminConfigRouter.post(
   ),
 );
 adminConfigRouter.post("/uploads/presign", ...guarded(Permission.SETTINGS_WRITE, validate({ body: uploadBody }), idempotent, asyncHandler(async (req, res) => sendSuccess(res, await presignUpload(req), {}, 201))));
+adminConfigRouter.put(
+  "/uploads/:uploadId/content",
+  ...guarded(Permission.SETTINGS_WRITE, asyncHandler(upload.putContent)),
+);
 adminConfigRouter.post(
   "/uploads/:uploadId/complete",
   ...guarded(

@@ -5,6 +5,8 @@ import {
   AuditEntityType,
   ClosureType,
   LedgerEntryType,
+  PaymentStatus,
+  PostSettlementRefundCaseStatus,
   RedemptionMode,
   RedemptionStatus,
   SchemeStatus,
@@ -15,6 +17,8 @@ import {
   Customer,
   LedgerEntry,
   OutboxEvent,
+  Payment,
+  PostSettlementRefundCase,
   Redemption,
   Scheme,
   Tenant,
@@ -282,6 +286,7 @@ async function buildSettlementModePreviews({
   benefitDef,
   rules,
   isPremature,
+  moneyField,
 }) {
   if (scheme.valueBasis !== ValueBasis.GOLD_WEIGHT) return undefined;
   const modePreviews = {};
@@ -306,8 +311,41 @@ async function buildSettlementModePreviews({
       isPremature,
     });
     const ratePaise = core.settlementRatePerGramPaise ?? 0;
-    const weight = weightDisplayFromMg(core.weightMg ?? core.goldWeightMg);
+    let goldWeightMg = core.goldWeightMg;
+    let benefitWeightMg = core.benefitWeightMg;
+    let settlementPaise = core.settlementPaise;
+    const shopAdjust = await applyEcommerceSchemeToMaturitySettlementPreview({
+      tenantId: scheme.tenantId,
+      scheme,
+      closureType,
+      settlementMode: mode,
+      isPremature,
+      systemPolicyClosure,
+      settlementPaise,
+      goldWeightMg,
+      benefitWeightMg,
+      moneyField,
+      ledgerEntries,
+      settlementRatePerGramPaise: ratePaise,
+    });
+    if (shopAdjust) {
+      settlementPaise = shopAdjust.settlementPaise;
+      goldWeightMg = shopAdjust.goldWeightMg;
+      benefitWeightMg = shopAdjust.benefitWeightMg;
+    }
+    const totalHandoverMg =
+      mode === RedemptionMode.GOLD_HANDOVER
+        ? Number(goldWeightMg ?? 0) + Number(benefitWeightMg ?? 0)
+        : core.weightMg ?? goldWeightMg;
+    const weight = weightDisplayFromMg(totalHandoverMg);
     const entry = {};
+    if (shopAdjust?.blockers?.length) {
+      entry.blocked = true;
+      entry.blockerCodes = shopAdjust.blockers.map((row) => row.code);
+    }
+    if (settlementPaise != null && moneyField) {
+      entry.settlement = moneyField(settlementPaise);
+    }
     if (ratePaise > 0) entry.rateApplied = rateRef(ratePaise);
     if (weight) {
       entry.weight = weight;
@@ -369,11 +407,54 @@ export async function settlementPreview(req, closureType, { valuationDateYmd = t
   const isPremature = closureType === ClosureType.PREMATURE_CLOSURE;
   const systemPolicyClosure = isSystemPolicyClosureSettlement(scheme);
   const blockers = [];
-  if (oneTime && scheme.oneTimeGold?.paymentId && await PaymentRefund.exists({
-    tenantId: scheme.tenantId, paymentId: scheme.oneTimeGold.paymentId,
-    status: { $in: ["PENDING", "PENDING_RECONCILIATION", "ACCEPTED"] },
-  })) {
-    blockers.push({ code: "PAYMENT_REFUND_PENDING", message: "Resolve the payment refund before settlement." });
+  if (oneTime && scheme.oneTimeGold?.paymentId) {
+    const [openRefund, fundingPayment] = await Promise.all([
+      PaymentRefund.exists({
+        tenantId: scheme.tenantId,
+        paymentId: scheme.oneTimeGold.paymentId,
+        status: { $in: ["PENDING", "PENDING_RECONCILIATION", "ACCEPTED"] },
+      }),
+      Payment.findById(scheme.oneTimeGold.paymentId)
+        .select("status refundedAmountPaise")
+        .lean(),
+    ]);
+    if (openRefund) {
+      blockers.push({
+        code: "PAYMENT_REFUND_PENDING",
+        message: "Resolve the payment refund before settlement.",
+      });
+    } else if (
+      fundingPayment?.status === PaymentStatus.PARTIALLY_REFUNDED ||
+      Number(fundingPayment?.refundedAmountPaise ?? 0) > 0
+    ) {
+      blockers.push({
+        code: "FUNDING_PAYMENT_REFUNDED",
+        message:
+          "The upfront payment was partially or fully refunded. Settlement is blocked until benefit periods are reconciled.",
+      });
+    }
+  }
+
+  const pendingPostSettlementRefundCase = await PostSettlementRefundCase.exists({
+    tenantId: scheme.tenantId,
+    schemeId: scheme._id,
+    status: PostSettlementRefundCaseStatus.PENDING_RESOLUTION,
+  });
+  if (pendingPostSettlementRefundCase) {
+    blockers.push({
+      code: "POST_SETTLEMENT_REFUND_PENDING",
+      message:
+        "A post-settlement gateway refund is pending resolution. Resolve the refund case in Operations before settlement or redemption.",
+    });
+  } else if (
+    scheme.status === SchemeStatus.REDEEMED &&
+    Number(scheme.postSettlementRefundedPaise ?? 0) > 0
+  ) {
+    blockers.push({
+      code: "POST_SETTLEMENT_REFUND_RECORDED",
+      message:
+        "Post-settlement gateway refunds were recorded on this enrollment. Confirm ledger and refund case notes before any further settlement.",
+    });
   }
 
   if (systemPolicyClosure) {
@@ -580,6 +661,7 @@ export async function settlementPreview(req, closureType, { valuationDateYmd = t
     benefitWeightMg: effectiveBenefitWeightMg,
     moneyField,
     ledgerEntries: entries,
+    settlementRatePerGramPaise: settlementRatePerGramPaise ?? 0,
   });
   if (ecommerceSettlementAdjust) {
     blockers.push(...ecommerceSettlementAdjust.blockers);
@@ -744,6 +826,7 @@ export async function settlementPreview(req, closureType, { valuationDateYmd = t
     benefitDef,
     rules,
     isPremature,
+    moneyField,
   });
 
   const valuationNote =

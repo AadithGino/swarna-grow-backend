@@ -86,9 +86,8 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     }
     assertSubscriptionActive(tenant);
     req.tenant = await attachSubscriptionCatalogPlan(tenant);
-    // Demo Builder (plan section 6.1): an ordinary session must never resolve against a demo
-    // tenant, and a demo session must never resolve against a live tenant. Only CUSTOMER
-    // sessions ever carry demo claims — demo tenants have no staff/platform login.
+    // Demo Builder: OTP sessions must not use isDemo tenants. Demo-link sessions may target
+    // either an isDemo clone or a go-live tenant with showcase customers (isDemo on the row).
     if (claims.typ === "CUSTOMER") {
       const isDemoSession = Boolean(claims.dem);
       assertDemoSessionTenantMatch({ isDemoSession, tenantIsDemo: Boolean(tenant.isDemo) });

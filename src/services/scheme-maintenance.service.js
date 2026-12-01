@@ -53,9 +53,10 @@ export async function runMaturityTransitionBatch({ today, cursor = null, limit =
   let notifications = 0;
   for (const scheme of rows) {
     const result = await withTransaction(async (session) => {
-      const transition = assessNormalMaturityTransitionEligibility(scheme, today);
-      const filter = { _id: scheme._id, tenantId: scheme.tenantId, status: scheme.status, maturityDate: scheme.maturityDate, version: scheme.version, ...(scheme.positionVersion != null ? { positionVersion: scheme.positionVersion } : {}) };
-      if (scheme.oneTimeGold) {
+      let schemeRow = scheme;
+      const transition = assessNormalMaturityTransitionEligibility(schemeRow, today);
+      const filter = { _id: schemeRow._id, tenantId: schemeRow.tenantId, status: schemeRow.status, maturityDate: schemeRow.maturityDate, version: schemeRow.version, ...(schemeRow.positionVersion != null ? { positionVersion: schemeRow.positionVersion } : {}) };
+      if (schemeRow.oneTimeGold) {
         const doc = await Scheme.findOne(filter).session(session);
         if (!doc) return { processed: 0, notifications: 0 };
         const { resolved, funded } = await updateOneTimeGoldPeriods(doc, { today, session });
@@ -67,35 +68,51 @@ export async function runMaturityTransitionBatch({ today, cursor = null, limit =
           await doc.save({ session });
         }
         if (!ready) return { processed: 0, notifications: 0 };
+        schemeRow = doc.toObject ? doc.toObject() : doc;
       } else if (!transition.eligible) {
-        const shouldDefault = transition.calendarEligible && !transition.gracePending && !transition.paymentEligible && [SchemeStatus.ACTIVE, SchemeStatus.LOCKED].includes(scheme.status);
-        const clearPendingRate = scheme.collectionBonus?.status === "PENDING_RATE";
+        const shouldDefault = transition.calendarEligible && !transition.gracePending && !transition.paymentEligible && [SchemeStatus.ACTIVE, SchemeStatus.LOCKED].includes(schemeRow.status);
+        const clearPendingRate = schemeRow.collectionBonus?.status === "PENDING_RATE";
         if (shouldDefault) {
           const defaulted = await Scheme.findOneAndUpdate(filter,
             { $set: { status: SchemeStatus.DEFAULTED }, $inc: { version: 1 }, ...(clearPendingRate ? { $unset: { collectionBonus: 1 } } : {}) }, { new: true, session });
           if (defaulted) await writeAudit({
-            req: { auth: { id: "scheduler", tenantId: scheme.tenantId, type: "SYSTEM" }, headers: {}, ip: "scheduler" },
-            action: "SCHEME_DEFAULTED", entityType: AuditEntityType.SCHEME, entityId: scheme._id,
-            before: scheme, after: defaulted.toObject(), actorType: "SYSTEM", session,
+            req: { auth: { id: "scheduler", tenantId: schemeRow.tenantId, type: "SYSTEM" }, headers: {}, ip: "scheduler" },
+            action: "SCHEME_DEFAULTED", entityType: AuditEntityType.SCHEME, entityId: schemeRow._id,
+            before: schemeRow, after: defaulted.toObject(), actorType: "SYSTEM", session,
           });
         } else if (clearPendingRate) {
           await Scheme.updateOne(filter, { $unset: { collectionBonus: 1 }, $inc: { version: 1 } }, { session });
         }
         return { processed: 0, notifications: 0 };
       }
-      const bonus = maturityGoldRules(scheme.planSnapshot) ? await calculateCollectionMaturityBonus(scheme, session) : null;
+      const bonus = maturityGoldRules(schemeRow.planSnapshot) ? await calculateCollectionMaturityBonus(schemeRow, session) : null;
       if (bonus?.status === "PENDING_RATE") {
-        if (scheme.collectionBonus?.status !== "PENDING_RATE") {
+        if (schemeRow.collectionBonus?.status !== "PENDING_RATE") {
           await Scheme.updateOne(filter, { $set: { collectionBonus: bonus }, $inc: { version: 1 } }, { session });
         }
         return { processed: 0, notifications: 0 };
       }
-      const updated = scheme.oneTimeGold ? scheme : await Scheme.findOneAndUpdate(filter,
+      const updated = schemeRow.oneTimeGold
+        ? await Scheme.findOne({
+            _id: schemeRow._id,
+            tenantId: schemeRow.tenantId,
+            status: SchemeStatus.MATURED,
+          })
+            .session(session)
+            .lean()
+        : await Scheme.findOneAndUpdate(filter,
         { $set: { status: SchemeStatus.MATURED }, $inc: { version: 1, ...(bonus ? { positionVersion: 1 } : {}) } }, { new: true, session });
       if (!updated) return { processed: 0, notifications: 0 };
       if (bonus) {
-        const collectionBonus = bonus.status === "CREDITED" ? await postCollectionMaturityBonus(updated, bonus, session) : bonus;
-        await Scheme.updateOne({ _id: updated._id, tenantId: updated.tenantId }, { $set: { collectionBonus } }, { session });
+        const collectionBonus =
+          bonus.status === "CREDITED"
+            ? await postCollectionMaturityBonus(updated, bonus, session)
+            : bonus;
+        await Scheme.updateOne(
+          { _id: updated._id, tenantId: updated.tenantId, status: SchemeStatus.MATURED },
+          { $set: { collectionBonus } },
+          { session },
+        );
       }
       const exists = await Message.exists({ tenantId: scheme.tenantId, schemeId: scheme._id, type: "SCHEME_MATURED", "templateParams.event": "MATURITY_DAY" }).session(session);
       if (exists) return { processed: 1, notifications: 0 };

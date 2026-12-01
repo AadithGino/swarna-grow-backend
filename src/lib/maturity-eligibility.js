@@ -1,5 +1,7 @@
 import { maturityGoldRules } from "./maturity-gold-benefit.js";
-import { PaymentPattern } from "../constants/enums.js";
+import { FlexiblePhase, PaymentPattern } from "../constants/enums.js";
+import { isFlexibleLockDueAfterFreePhase } from "./calendar-cycle.js";
+import { today } from "./date.js";
 import {
   flexibleContributionCycleCount,
   isFlexibleMaturityOnlyCycleIndex,
@@ -75,6 +77,31 @@ function assessFlexibleMaturityContributions(scheme) {
   const plan = scheme.planSnapshot ?? {};
   const cycles = scheme.cycles ?? [];
   const contributionMonths = flexibleContributionCycleCount(plan);
+  const flexibleRules = plan.flexibleRules ?? {};
+  const freeCycleCount = Number(flexibleRules.flexiblePhaseCycles ?? 0);
+  const cappedCycleCount = Number(flexibleRules.cappedPhaseCycles ?? 0);
+  const lockNotApplied = {
+    paymentEligible: false,
+    contributionEligible: false,
+    reason: "FLEXIBLE_LOCK_NOT_APPLIED",
+    message: "Flexible lock must be applied before maturity when a capped phase is configured.",
+  };
+
+  if (cappedCycleCount > 0) {
+    const phase = scheme.flexiblePhase;
+    const lockDue = isFlexibleLockDueAfterFreePhase(today(), cycles, freeCycleCount);
+    if (phase === FlexiblePhase.FLEXIBLE && lockDue) {
+      return lockNotApplied;
+    }
+    if (phase === FlexiblePhase.CAPPED) {
+      const cappedSlice = cycles.slice(freeCycleCount, freeCycleCount + cappedCycleCount);
+      const hasConfiguredCap = cappedSlice.some((row) => Number(row?.capPaise ?? 0) > 0);
+      if (!hasConfiguredCap) {
+        return lockNotApplied;
+      }
+    }
+  }
+
   for (let index = 0; index < contributionMonths; index += 1) {
     if (isFlexibleMaturityOnlyCycleIndex(index, plan)) continue;
     const cycle = cycles[index];

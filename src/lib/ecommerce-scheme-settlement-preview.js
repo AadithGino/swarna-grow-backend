@@ -23,13 +23,16 @@ export async function applyEcommerceSchemeToMaturitySettlementPreview({
   benefitWeightMg,
   moneyField,
   ledgerEntries,
+  settlementRatePerGramPaise = 0,
 }) {
+  const shopClosureTypes = new Set([
+    ClosureType.MATURITY_REDEMPTION,
+    ClosureType.PREMATURE_CLOSURE,
+  ]);
   if (
-    isPremature
-    || systemPolicyClosure
-    || closureType !== ClosureType.MATURITY_REDEMPTION
+    systemPolicyClosure
     || !scheme?.planSnapshot?.schemePurchaseRules
-    || settlementMode === RedemptionMode.PURCHASE_ADJUSTMENT
+    || !shopClosureTypes.has(closureType)
   ) {
     return null;
   }
@@ -109,19 +112,44 @@ export async function applyEcommerceSchemeToMaturitySettlementPreview({
   } else if (scheme.valueBasis === ValueBasis.GOLD_WEIGHT && (legacyShopWeightMg > 0 || ledgerOnline.weightMg > 0)) {
     const totalWeight = Math.max(0, Number(nextGoldWeightMg ?? 0) + Number(nextBenefitWeightMg ?? 0));
     const deductWeight = Math.min(legacyShopWeightMg, totalWeight);
-    if (deductWeight > 0 && settlementMode === RedemptionMode.GOLD_HANDOVER) {
+    if (deductWeight > 0) {
       const fromBenefit = Math.min(deductWeight, nextBenefitWeightMg ?? 0);
       const fromPrincipal = deductWeight - fromBenefit;
       nextBenefitWeightMg = Math.max(0, (nextBenefitWeightMg ?? 0) - fromBenefit);
       nextGoldWeightMg = Math.max(0, (nextGoldWeightMg ?? 0) - fromPrincipal);
-      extraLines.push({
-        key: "ECOMMERCE_SCHEME_SPEND",
-        label: completedCount === 1 ? "Online shop purchase" : `Online shop purchases (${completedCount})`,
-        amount: moneyField(0),
-        sign: "-",
-        weight: { weightMg: deductWeight, weightDisplay: `${(deductWeight / 1000).toFixed(3)} g` },
-        note: "Net gold weight after returns, applied when the order was delivered or picked up.",
-      });
+      const shopLabel =
+        completedCount === 1 ? "Online shop purchase" : `Online shop purchases (${completedCount || 1})`;
+      if (settlementMode === RedemptionMode.GOLD_HANDOVER) {
+        extraLines.push({
+          key: "ECOMMERCE_SCHEME_SPEND",
+          label: shopLabel,
+          amount: moneyField(0),
+          sign: "-",
+          weight: { weightMg: deductWeight, weightDisplay: `${(deductWeight / 1000).toFixed(3)} g` },
+          note: "Net gold weight after returns, applied when the order was delivered or picked up.",
+        });
+      } else if (
+        settlementRatePerGramPaise > 0
+        && nextSettlementPaise > 0
+        && (settlementMode === RedemptionMode.CASH
+          || settlementMode === RedemptionMode.PURCHASE_ADJUSTMENT)
+      ) {
+        const deductionPaise = Math.min(
+          nextSettlementPaise,
+          Math.round((deductWeight / 1000) * settlementRatePerGramPaise),
+        );
+        if (deductionPaise > 0) {
+          extraLines.push({
+            key: "ECOMMERCE_SCHEME_SPEND",
+            label: shopLabel,
+            amount: moneyField(deductionPaise),
+            sign: "-",
+            weight: { weightMg: deductWeight, weightDisplay: `${(deductWeight / 1000).toFixed(3)} g` },
+            note: "Net gold used online, valued at the settlement rate for this quote.",
+          });
+          nextSettlementPaise -= deductionPaise;
+        }
+      }
     } else if (legacyShopPaise > 0 && nextSettlementPaise > 0) {
       const deduction = Math.min(legacyShopPaise, nextSettlementPaise);
       extraLines.push({
@@ -132,6 +160,18 @@ export async function applyEcommerceSchemeToMaturitySettlementPreview({
       });
       nextSettlementPaise -= deduction;
     }
+  }
+
+  if (
+    nextSettlementPaise <= 0
+    && scheme.valueBasis === ValueBasis.GOLD_WEIGHT
+    && (legacyShopWeightMg > 0 || legacyShopPaise > 0)
+    && settlementMode !== RedemptionMode.GOLD_HANDOVER
+  ) {
+    blockers.push({
+      code: "SCHEME_SETTLED_VIA_ONLINE_SHOP",
+      message: "This scheme value was used for online shop checkout. No separate payout remains for this mode.",
+    });
   }
 
   if (nextSettlementPaise <= 0 && (usedPaise > 0 || ledgerOnline.amountPaise > 0) && scheme.valueBasis === ValueBasis.CASH) {
@@ -160,6 +200,16 @@ export async function applyEcommerceSchemeToMaturitySettlementPreview({
     notes.push(
       `${(heldWeightMg / 1000).toFixed(3)} g is reserved for shop fulfilment — not deducted from this handover quote yet.`,
     );
+  }
+  if (
+    heldWeightMg > 0
+    && scheme.valueBasis === ValueBasis.GOLD_WEIGHT
+    && settlementMode !== RedemptionMode.GOLD_HANDOVER
+  ) {
+    blockers.push({
+      code: "ECOMMERCE_SCHEME_HOLD_ACTIVE",
+      message: `${(heldWeightMg / 1000).toFixed(3)} g is reserved for shop orders in progress. Wait for fulfilment or cancellation before requesting cash or in-store settlement.`,
+    });
   }
 
   if (!extraLines.length && !notes.length && !blockers.length) return null;

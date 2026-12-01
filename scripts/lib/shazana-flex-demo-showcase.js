@@ -27,7 +27,11 @@ import { nextSequence } from "../../src/services/sequence.service.js";
 
 const SHOWCASE_NAME = "Flexi Amal";
 
-function flexPaymentReq(ctx, schemeId, { amountPaise, expectedPositionVersion, targetCycle }) {
+function flexPaymentReq(
+  ctx,
+  schemeId,
+  { amountPaise, expectedPositionVersion, targetCycle },
+) {
   return {
     ...ctx,
     body: {
@@ -70,8 +74,10 @@ async function ensurePatchOwner(tenantId, branchId) {
 
 async function findShowcaseCustomer(tenantId) {
   return (
-    (await Customer.findOne({ tenantId, name: SHOWCASE_NAME }).lean())
-    ?? (await Customer.findOne({ tenantId, isDemo: true }).sort({ createdAt: 1 }).lean())
+    (await Customer.findOne({ tenantId, name: SHOWCASE_NAME }).lean()) ??
+    (await Customer.findOne({ tenantId, isDemo: true })
+      .sort({ createdAt: 1 })
+      .lean())
   );
 }
 
@@ -85,8 +91,11 @@ export async function seedShazanaFlexDemoShowcase(tenantId, flexPlanId) {
   }
 
   const branch =
-    (await Branch.findOne({ tenantId, isHeadOffice: true, active: true }).lean())
-    ?? (await Branch.findOne({ tenantId, active: true }).lean());
+    (await Branch.findOne({
+      tenantId,
+      isHeadOffice: true,
+      active: true,
+    }).lean()) ?? (await Branch.findOne({ tenantId, active: true }).lean());
   if (!branch) throw new Error("No active branch for showcase enrolment.");
 
   const owner = await ensurePatchOwner(tenantId, branch._id);
@@ -168,7 +177,13 @@ export async function seedShazanaFlexDemoShowcase(tenantId, flexPlanId) {
       tenantId,
       customerId: customer._id,
       _id: { $ne: scheme._id },
-      status: { $in: [SchemeStatus.ACTIVE, SchemeStatus.LOCKED, SchemeStatus.PENDING_PAYMENT] },
+      status: {
+        $in: [
+          SchemeStatus.ACTIVE,
+          SchemeStatus.LOCKED,
+          SchemeStatus.PENDING_PAYMENT,
+        ],
+      },
     },
     {
       $set: { status: SchemeStatus.CLOSED_PREMATURE, closedAt: new Date() },
@@ -177,7 +192,10 @@ export async function seedShazanaFlexDemoShowcase(tenantId, flexPlanId) {
   );
 
   const [cycle1, cycle2] = cycles.slice(0, 2).map((row) => row.cycle);
-  const priorPayments = await Payment.countDocuments({ tenantId, schemeId: scheme._id });
+  const priorPayments = await Payment.countDocuments({
+    tenantId,
+    schemeId: scheme._id,
+  });
   if (priorPayments === 0) {
     try {
       let doc = scheme;
@@ -204,7 +222,9 @@ export async function seedShazanaFlexDemoShowcase(tenantId, flexPlanId) {
       );
     }
   } else {
-    console.log(`Showcase: kept ${priorPayments} existing payment(s) on ${scheme.enrollmentNumber}`);
+    console.log(
+      `Showcase: kept ${priorPayments} existing payment(s) on ${scheme.enrollmentNumber}`,
+    );
   }
 
   await Tenant.updateOne(

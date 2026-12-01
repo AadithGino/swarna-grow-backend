@@ -146,6 +146,10 @@ adminEcommerceRouter.post(
     asyncHandler(async (req, res) => sendSuccess(res, await presignUpload(req), {}, 201)),
   ),
 );
+adminEcommerceRouter.put(
+  "/ecommerce/uploads/:uploadId/content",
+  ...guarded(Permission.ECOMMERCE_WRITE, asyncHandler(uploadController.putContent)),
+);
 adminEcommerceRouter.post(
   "/ecommerce/uploads/:uploadId/complete",
   ...guarded(

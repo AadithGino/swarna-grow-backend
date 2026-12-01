@@ -1,4 +1,5 @@
 import {
+  PaymentRefund,
   PostSettlementRefundCase,
   Redemption,
 } from "../models/index.js";
@@ -158,6 +159,12 @@ export async function resolvePostSettlementRefundCase(req) {
     if (!updated) {
       throw errors.conflict("VERSION_CONFLICT", "Case changed. Refresh and try again.");
     }
+
+    await PaymentRefund.updateOne(
+      { _id: updated.paymentRefundId, tenantId: req.auth.tenantId },
+      { $set: { requiresReview: false }, $unset: { reviewReason: "" } },
+      { session },
+    );
 
     await writeAudit({
       req,

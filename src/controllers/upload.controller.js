@@ -9,3 +9,6 @@ export const download = async (req, res) =>
 
 export const publicDownload = async (req, res) =>
   sendSuccess(res, await uploads.getPublicUploadDownload(req.params.uploadId));
+
+export const putContent = async (req, res) =>
+  sendSuccess(res, await uploads.putUploadContent(req));

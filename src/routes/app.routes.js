@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import * as auth from "../controllers/auth.controller.js";
 import * as appCustomer from "../controllers/customer-app.controller.js";
 import * as upload from "../controllers/upload.controller.js";
@@ -171,6 +172,12 @@ appRouter.delete(
 );
 
 appRouter.post("/uploads/presign", requireCustomerAppWrite, validate({ body: uploadBody }), idempotent, asyncHandler(appCustomer.presign));
+appRouter.put(
+  "/uploads/:uploadId/content",
+  requireCustomerAppWrite,
+  validate({ params: z.object({ uploadId: z.string().min(4).max(80) }) }),
+  asyncHandler(upload.putContent),
+);
 appRouter.post("/uploads/:uploadId/complete", requireCustomerAppWrite, idempotent, asyncHandler(upload.complete));
 appRouter.get("/uploads/:uploadId", asyncHandler(upload.download));
 

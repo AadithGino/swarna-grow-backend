@@ -267,6 +267,11 @@ export function enrichPayableRange(quote, scheme) {
   }
   const fixedHints = fixedPaymentHints(scheme, quote);
   if (fixedHints) helperBits.push(fixedHints);
+  if (quote.gatewayCheckoutMaxReason === "PHONEPE_CHECKOUT_CEILING" && quote.gatewayCheckoutMaxPaise) {
+    helperBits.push(
+      `Online checkout is limited to ${moneyRef(quote.gatewayCheckoutMaxPaise).amountDisplay} per transaction for this payment provider.`,
+    );
+  }
   const maxPayablePaise = quote.maxPayablePaise ?? 0;
   const remainingPaise = quote.remainingPaise ?? maxPayablePaise;
   const cycleCapPaise =
@@ -331,6 +336,8 @@ export function enrichPayableRange(quote, scheme) {
       Boolean(scheme?.planSnapshot?.paymentRules?.partialPaymentAllowed),
     currentInstallmentNumber: quote.currentInstallmentNumber ?? quote.installmentNumber ?? null,
     reservedPaise: quote.reservedPaise ?? 0,
+    gatewayCheckoutMaxPaise: quote.gatewayCheckoutMaxPaise ?? null,
+    gatewayCheckoutMaxReason: quote.gatewayCheckoutMaxReason ?? null,
     allowedAmountsPaise: quote.allowedAmountsPaise ?? null,
     expectedPositionVersion: positionVersion,
     reservationExpiresAt: quote.reservationExpiresAt ?? null,
