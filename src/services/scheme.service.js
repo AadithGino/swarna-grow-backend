@@ -1114,6 +1114,7 @@ export async function customerEnrolWithCheckout(req) {
         {
           auth: req.auth,
           tenant: req.tenant,
+          headers: req.headers,
           body: { redirectUrl: req.body.redirectUrl },
         },
         reservedIntent,

@@ -201,10 +201,13 @@ test("enrol with a new key reuses the unpaid scheme for the same plan and amount
     .post("/api/v1/app/schemes/enrol")
     .set("authorization", `Bearer ${token}`)
     .set("x-idempotency-key", key)
+    .set("x-checkout-channel", "hosted")
     .send(payload);
 
   const first = await enrol(randomUUID());
   assert.equal(first.status, 201);
+  const firstPayment = await Payment.findOne({ tenantId: tenant._id, customerId: customer._id }).lean();
+  assert.equal(firstPayment.providerPayload?.phonePeCheckoutChannel, "HOSTED_REDIRECT");
   const second = await enrol(randomUUID());
   assert.equal(second.status, 201);
   assert.equal(second.body.data.scheme.id, first.body.data.scheme.id);
