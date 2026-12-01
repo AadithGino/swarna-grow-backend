@@ -409,7 +409,8 @@ export async function payableRangeWithReservations(req, schemeInput, options = {
   const schemeId = scheme._id ?? req.params?.schemeId ?? req.body?.schemeId;
   const tenantId = scheme.tenantId ?? req.auth?.tenantId;
   let adjusted = quote;
-  if (quote.targetCycle && quote.model === "FLEXIBLE" && schemeId) {
+  // Customer quotes ignore holds: starting a new checkout supersedes the customer's own open ones.
+  if (quote.targetCycle && quote.model === "FLEXIBLE" && schemeId && !options.ignoreOpenCheckouts) {
     const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
       tenantId,
       schemeId,
@@ -421,7 +422,7 @@ export async function payableRangeWithReservations(req, schemeInput, options = {
   if (!tenantId || options.applyPhonePeCheckoutLimit !== true) {
     return adjusted;
   }
-  return applyPhonePeCheckoutLimitToQuote(adjusted, tenantId, options.phonePeEnvironment);
+  return applyPhonePeCheckoutLimitToQuote(adjusted, tenantId);
 }
 
 /** Quote after flex reservation + PhonePe per-checkout ceiling (online validation). */
@@ -487,7 +488,7 @@ export async function buildAgentCollectPreviews(tenantId, schemes) {
   return new Map(pairs);
 }
 
-export async function payableQuoteForOnlineCheckout(quote, tenantId, { schemeId, reservedPaise, session, phonePeEnvironment } = {}) {
+export async function payableQuoteForOnlineCheckout(quote, tenantId, { schemeId, reservedPaise, session } = {}) {
   let adjusted = quote;
   if (quote?.model === "FLEXIBLE" && quote?.targetCycle && schemeId) {
     const reserved =
@@ -500,7 +501,7 @@ export async function payableQuoteForOnlineCheckout(quote, tenantId, { schemeId,
       ));
     adjusted = quoteAfterPendingIntentReservation(quote, reserved);
   }
-  return applyPhonePeCheckoutLimitToQuote(adjusted, tenantId, phonePeEnvironment);
+  return applyPhonePeCheckoutLimitToQuote(adjusted, tenantId);
 }
 
 /** Re-reserve flex enrol checkout when idempotent replay references a dead intent/payment. */
@@ -615,6 +616,55 @@ function assertExpectedPositionVersion(scheme, quote, body) {
   }
 }
 
+/**
+ * A customer starting a new checkout replaces their own unpaid checkouts for the same cycle, so
+ * abandoned PhonePe pages do not use up the per-cycle payment count or the cycle's capacity.
+ * Staff holds are left alone. A late success on a replaced checkout is still recorded by finalize.
+ */
+async function supersedeOpenCustomerFlexibleCheckouts({ req, scheme, targetCycle, session }) {
+  if (req.auth?.type !== "CUSTOMER") return 0;
+  const intents = await PaymentIntent.find({
+    tenantId: scheme.tenantId,
+    schemeId: scheme._id,
+    targetCycle,
+    status: PaymentIntentStatus.PENDING,
+    reservationExpiresAt: { $gt: new Date() },
+    paymentId: { $ne: null },
+  }).session(session).lean();
+  if (!intents.length) return 0;
+  const payments = await Payment.find({
+    tenantId: scheme.tenantId,
+    _id: { $in: intents.map((row) => row.paymentId) },
+    status: PaymentStatus.PENDING,
+    source: PaymentSource.CUSTOMER_APP,
+  }).select("_id providerPayload").session(session).lean();
+  const byId = new Map(payments.map((row) => [String(row._id), row]));
+  let released = 0;
+  for (const intent of intents) {
+    const payment = byId.get(String(intent.paymentId));
+    if (!payment) continue;
+    const updated = await PaymentIntent.updateOne(
+      { _id: intent._id, tenantId: scheme.tenantId, status: PaymentIntentStatus.PENDING },
+      { $set: { status: PaymentIntentStatus.EXPIRED }, $inc: { version: 1 } },
+    ).session(session);
+    if (!updated.modifiedCount) continue;
+    released += 1;
+    await Payment.updateOne(
+      { _id: payment._id, tenantId: scheme.tenantId, status: PaymentStatus.PENDING },
+      {
+        $set: {
+          status: PaymentStatus.FAILED,
+          providerPayload: {
+            ...(payment.providerPayload ?? {}),
+            cancellationReason: "SUPERSEDED_BY_NEW_CHECKOUT",
+          },
+        },
+      },
+    ).session(session);
+  }
+  return released;
+}
+
 async function assertMaxPaymentsPerCycle({ scheme, targetCycle, session }) {
   const maxPayments =
     scheme.planSnapshot?.flexibleRules?.flexiblePhase?.maxPaymentsPerCycle;
@@ -655,13 +705,9 @@ async function gatewayCredentials(tenantId) {
   return resolvePhonePeCredentials(tenant) ?? {};
 }
 
-async function applyPhonePeCheckoutLimitToQuote(quote, tenantId, phonePeEnvironment) {
+async function applyPhonePeCheckoutLimitToQuote(quote, tenantId) {
   if (!quote || !tenantId) return quote;
-  const environment =
-    phonePeEnvironment
-    ?? (await gatewayCredentials(tenantId))?.environment
-    ?? env.PHONEPE_ENV;
-  return clampPayableQuoteToPhonePe(quote, environment);
+  return clampPayableQuoteToPhonePe(quote);
 }
 
 /** In mock provider mode, simulate webhook completion when the customer polls status. */
@@ -1545,6 +1591,7 @@ export async function reservePaymentLinkInSession(
     quote.positionVersion ?? quote.expectedPositionVersion ?? scheme.version;
   if (scheme.paymentPattern === "FLEXIBLE") {
     assertExpectedPositionVersion(scheme, quote, req.body);
+    await supersedeOpenCustomerFlexibleCheckouts({ req, scheme, targetCycle, session });
     await assertMaxPaymentsPerCycle({ scheme, targetCycle, session });
     const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
       scheme.tenantId,
@@ -1769,6 +1816,7 @@ export async function reservePaymentIntentInSession(session, req) {
   const quote = await payableRange(req, scheme.toObject());
   const targetCycle = quote.targetCycle;
   assertExpectedPositionVersion(scheme, quote, req.body);
+  await supersedeOpenCustomerFlexibleCheckouts({ req, scheme, targetCycle, session });
   await assertMaxPaymentsPerCycle({ scheme, targetCycle, session });
   const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
     scheme.tenantId,
@@ -2326,6 +2374,7 @@ export async function createSdkPaymentIntent(req) {
     const quote = await payableRange(req, scheme.toObject());
     const targetCycle = quote.targetCycle;
     assertExpectedPositionVersion(scheme, quote, req.body);
+    await supersedeOpenCustomerFlexibleCheckouts({ req, scheme, targetCycle, session });
     await assertMaxPaymentsPerCycle({ scheme, targetCycle, session });
     const reservedPaise = await sumPendingFlexibleIntentReservationPaise(
       scheme.tenantId,

@@ -36,6 +36,8 @@ export function refinePlanSatisfiability(value, context) {
   const amountRules = value.amountRules ?? {};
   const paymentRules = value.paymentRules ?? {};
   const maxTxn = paymentRules.maxPaymentPerTransactionPaise ?? null;
+  // Payment allocation only allows partials when the flag is exactly true.
+  const partialOff = paymentRules.partialPaymentAllowed !== true;
 
   if (
     amountRules.amountMode === E.AmountMode.CUSTOMER_CHOSEN
@@ -54,7 +56,6 @@ export function refinePlanSatisfiability(value, context) {
   }
 
   if (maxTxn != null) {
-    const partialOff = paymentRules.partialPaymentAllowed === false;
     if (partialOff) {
       if (
         value.collectionRules?.amountBasis !== "TOTAL_TARGET"
@@ -159,11 +160,7 @@ export function refinePlanSatisfiability(value, context) {
         break;
       }
       seen.add(slab);
-      if (
-        paymentRules.partialPaymentAllowed === false
-        && maxTxn != null
-        && slab > maxTxn
-      ) {
+      if (partialOff && maxTxn != null && slab > maxTxn) {
         addSatisfiabilityIssue(
           context,
           ["amountRules", "slabsPaise"],

@@ -2268,10 +2268,10 @@ export async function payableRange(req, schemeInput, options = {}) {
       scheme.tenantId,
       scheme._id,
     );
-    const { reservedPaise } = await sumActiveFixedReservationPaise(
-      scheme.tenantId,
-      scheme._id,
-    );
+    // Customer quotes ignore open holds: the reservation supersedes the customer's own abandoned checkout.
+    const reservedPaise = options.ignoreOpenCheckouts
+      ? 0
+      : (await sumActiveFixedReservationPaise(scheme.tenantId, scheme._id)).reservedPaise;
     const quote = buildFixedPayableQuote(scheme, paymentRules, {
       reservedPaise,
     });

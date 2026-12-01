@@ -85,7 +85,7 @@ export function buildCollectionSchedule({
   if (!Number.isSafeInteger(totalPaise) || totalPaise < 1) {
     throw new AppError("INVALID_COLLECTION_TOTAL", "The scheduled total is outside the supported range.", 422);
   }
-  if (plan.paymentRules?.partialPaymentAllowed === false && plan.paymentRules?.maxPaymentPerTransactionPaise &&
+  if (plan.paymentRules?.partialPaymentAllowed !== true && plan.paymentRules?.maxPaymentPerTransactionPaise &&
     installments.some((row) => row.amountPaise > plan.paymentRules.maxPaymentPerTransactionPaise)) {
     throw new AppError("COLLECTION_EXCEEDS_PAYMENT_LIMIT", "A scheduled collection exceeds the per-payment limit.", 422);
   }

@@ -524,7 +524,10 @@ export async function getSchemeDetailForApp(req) {
 
 export async function payableRangeForApp(req) {
   await settleOpenSchemeGatewayCheckouts(req.auth.tenantId, req.params.schemeId);
-  const quote = await payableRangeWithReservations(req, undefined, { applyPhonePeCheckoutLimit: true });
+  const quote = await payableRangeWithReservations(req, undefined, {
+    applyPhonePeCheckoutLimit: true,
+    ignoreOpenCheckouts: true,
+  });
   const scheme = await Scheme.findOne({
     _id: req.params.schemeId,
     tenantId: req.auth.tenantId,

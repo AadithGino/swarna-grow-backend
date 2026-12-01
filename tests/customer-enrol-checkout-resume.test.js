@@ -232,7 +232,8 @@ test("enrol with a new key reuses the unpaid scheme for the same plan and amount
     .set("x-idempotency-key", randomUUID())
     .send({ amountPaise: 300_000, expectedPositionVersion: range.body.data.positionVersion, redirectUrl });
   assert.equal(differentAmount.status, 201, JSON.stringify(differentAmount.body));
-  assert.equal(await PaymentIntent.countDocuments({ tenantId: tenant._id, schemeId, status: "PENDING" }), 2);
+  // The new checkout replaces the customer's open one for the cycle; only the new amount stays open.
+  assert.equal(await PaymentIntent.countDocuments({ tenantId: tenant._id, schemeId, status: "PENDING" }), 1);
 
   const otherAmount = await enrol(randomUUID(), { ...body, installmentAmountPaise: 200_000 });
   assert.equal(otherAmount.status, 201);
@@ -262,7 +263,8 @@ test("browser checkout does not reopen a live SDK checkout from the mobile app",
   const fromBrowser = await enrol("hosted");
   assert.equal(fromBrowser.status, 201, JSON.stringify(fromBrowser.body));
   assert.equal(fromBrowser.body.data.scheme.id, fromApp.body.data.scheme.id);
-  assert.deepEqual(await channels(), ["SDK_ORDER", "HOSTED_REDIRECT"]);
+  // The browser checkout supersedes the app's open SDK checkout.
+  assert.deepEqual(await channels(), ["HOSTED_REDIRECT"]);
 });
 
 test("in-scheme browser pay does not reopen a live SDK checkout for the same amount", async () => {
@@ -290,5 +292,5 @@ test("in-scheme browser pay does not reopen a live SDK checkout for the same amo
     .send({ amountPaise: 100_000, expectedPositionVersion: range.body.data.positionVersion, redirectUrl });
   assert.equal(paid.status, 201, JSON.stringify(paid.body));
   const rows = await Payment.find({ tenantId: tenant._id, status: "PENDING" }).sort({ createdAt: 1 }).lean();
-  assert.deepEqual(rows.map((row) => row.providerPayload?.phonePeCheckoutChannel), ["SDK_ORDER", "HOSTED_REDIRECT"]);
+  assert.deepEqual(rows.map((row) => row.providerPayload?.phonePeCheckoutChannel), ["HOSTED_REDIRECT"]);
 });
