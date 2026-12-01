@@ -1,5 +1,7 @@
+import { env } from "../config/env.js";
 import { errors } from "./app-error.js";
 import { phonePeProvider } from "../integrations/phonepe.provider.js";
+import { normalizePhonePeEnvironment } from "./phonepe-gateway-url.js";
 import { normalizePhonePeMerchantOrderId } from "./phonepe-gateway-merchant-order-id.js";
 import {
   initiatePhonePeCustomerWebCheckout,
@@ -34,6 +36,12 @@ export function preferPhonePeSdkOrder(clientPlatform) {
   return platform === "android" || platform === "ios";
 }
 
+/** PhonePe sandbox UAT: hosted standard checkout (`pay`) often errors; SDK + mercury-uat works. */
+export function preferPhonePeSandboxSdkCheckout(credentials) {
+  const peEnv = normalizePhonePeEnvironment(credentials?.environment ?? env.PHONEPE_ENV);
+  return peEnv === "SANDBOX";
+}
+
 /**
  * Single PhonePe initiation path for all customer checkouts.
  * - `checkoutChannel` `auto`: SDK when `X-Platform` is android|ios, else hosted (browser).
@@ -52,9 +60,11 @@ export async function initiatePhonePeCustomerCheckout({
   checkoutChannel = "auto",
 }) {
   const merchantRef = normalizePhonePeMerchantOrderId(merchantOrderId);
+  const sandboxSdk = preferPhonePeSandboxSdkCheckout(credentials);
   const useSdk =
     checkoutChannel === "sdk"
-    || (checkoutChannel !== "hosted" && preferPhonePeSdkOrder(clientPlatform));
+    || (checkoutChannel !== "hosted"
+      && (preferPhonePeSdkOrder(clientPlatform) || sandboxSdk));
   const phonePeCheckoutChannel = useSdk
     ? PhonePePersistedCheckoutChannel.SDK_ORDER
     : PhonePePersistedCheckoutChannel.HOSTED_REDIRECT;
@@ -75,16 +85,33 @@ export async function initiatePhonePeCustomerCheckout({
     };
   }
 
-  const provider = await initiatePhonePeCustomerWebCheckout({
-    merchantOrderId: merchantRef,
-    amountPaise,
-    redirectUrl,
-    credentials,
-    tenantId,
-  });
-  return {
-    ...provider,
-    merchantOrderId: merchantRef,
-    phonePeCheckoutChannel,
-  };
+  try {
+    const provider = await initiatePhonePeCustomerWebCheckout({
+      merchantOrderId: merchantRef,
+      amountPaise,
+      redirectUrl,
+      credentials,
+      tenantId,
+    });
+    return {
+      ...provider,
+      merchantOrderId: merchantRef,
+      phonePeCheckoutChannel,
+    };
+  } catch (error) {
+    if (!sandboxSdk) throw error;
+    const provider = await phonePeProvider.createSdkOrder({
+      merchantOrderId: merchantRef,
+      amountPaise,
+      redirectUrl,
+      credentials,
+      tenantId,
+    });
+    return {
+      ...provider,
+      merchantOrderId: merchantRef,
+      phonePeCheckoutChannel: PhonePePersistedCheckoutChannel.SDK_ORDER,
+      checkoutRedirectUrl: null,
+    };
+  }
 }

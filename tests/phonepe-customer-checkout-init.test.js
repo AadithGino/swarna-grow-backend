@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { phonePeProvider } from "../src/integrations/phonepe.provider.js";
 import {
   initiatePhonePeCustomerCheckout,
+  preferPhonePeSandboxSdkCheckout,
   preferPhonePeSdkOrder,
   readCheckoutChannel,
   readClientPlatform,
@@ -19,6 +20,11 @@ test("preferPhonePeSdkOrder is true only for android and ios", () => {
   assert.equal(preferPhonePeSdkOrder("ios"), true);
   assert.equal(preferPhonePeSdkOrder("web"), false);
   assert.equal(preferPhonePeSdkOrder(""), false);
+});
+
+test("preferPhonePeSandboxSdkCheckout follows tenant environment", () => {
+  assert.equal(preferPhonePeSandboxSdkCheckout({ environment: "SANDBOX" }), true);
+  assert.equal(preferPhonePeSandboxSdkCheckout({ environment: "PRODUCTION" }), false);
 });
 
 test("readCheckoutChannel defaults and normalizes", () => {
@@ -98,12 +104,25 @@ test("initiatePhonePeCustomerCheckout uses createSdkOrder for mobile platform", 
       merchantOrderId: "ord_test2",
       amountPaise: 100,
       redirectUrl: "https://example.com/return",
-      credentials: null,
+      credentials: { environment: "PRODUCTION" },
       tenantId: "ten_test",
       clientPlatform: "",
     });
     assert.equal(sdkCalls, 0);
     assert.equal(payCalls, 1);
+
+    sdkCalls = 0;
+    payCalls = 0;
+    await initiatePhonePeCustomerCheckout({
+      merchantOrderId: "ord_test3",
+      amountPaise: 100,
+      redirectUrl: "https://example.com/return",
+      credentials: { environment: "SANDBOX" },
+      tenantId: "ten_test",
+      clientPlatform: "",
+    });
+    assert.equal(sdkCalls, 1);
+    assert.equal(payCalls, 0);
   } finally {
     phonePeProvider.createSdkOrder = originalSdk;
     phonePeProvider.createPayment = originalPay;

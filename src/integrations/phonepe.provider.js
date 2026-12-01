@@ -8,7 +8,7 @@ import {
   StandardCheckoutPayRequest,
 } from "@phonepe-pg/pg-sdk-node";
 import { env } from "../config/env.js";
-import { AppError } from "../lib/app-error.js";
+import { AppError, errors } from "../lib/app-error.js";
 import { sha256, unseal } from "../lib/crypto.js";
 import {
   resolveMockOrderStatus,
@@ -158,6 +158,26 @@ function assertLiveCredentials(credentials) {
   }
 }
 
+function rethrowPhonePeProviderError(error) {
+  if (error instanceof AppError) throw error;
+  const type = String(error?.type ?? error?.name ?? "");
+  const status = Number(error?.httpStatusCode ?? error?.status ?? 0);
+  if (type === "UnauthorizedAccess" || status === 401) {
+    throw new AppError(
+      "PAYMENT_GATEWAY_NOT_CONFIGURED",
+      "PhonePe rejected the merchant credentials.",
+      422,
+    );
+  }
+  if (type === "TooManyRequests" || status === 429) {
+    throw errors.dependency("PhonePe is rate-limiting requests. Wait a moment and try again.");
+  }
+  if (type === "ServerError" || status >= 500) {
+    throw errors.dependency("PhonePe is temporarily unavailable. Try again in a minute.");
+  }
+  throw errors.dependency("Payment provider initiation failed.");
+}
+
 const PHONEPE_UPI_FLOW_SET = new Set(["INTENT", "COLLECT", "QR"]);
 
 function normalizeUpiFlows(flows) {
@@ -272,20 +292,24 @@ export const phonePeProvider = {
     }
     assertLiveCredentials(credentials);
     const client = getClientFor(credentials, tenantId);
-    const response = await submitPhonePeCheckoutPayment(client, {
-      merchantOrderId,
-      amountPaise,
-      redirectUrl,
-      preferUpiIntentOnly,
-      upiApps,
-      upiFlows,
-    });
-    return {
-      providerOrderId: response.orderId,
-      redirectUrl: response.redirectUrl,
-      status: response.state,
-      expireAt: response.expireAt,
-    };
+    try {
+      const response = await submitPhonePeCheckoutPayment(client, {
+        merchantOrderId,
+        amountPaise,
+        redirectUrl,
+        preferUpiIntentOnly,
+        upiApps,
+        upiFlows,
+      });
+      return {
+        providerOrderId: response.orderId,
+        redirectUrl: response.redirectUrl,
+        status: response.state,
+        expireAt: response.expireAt,
+      };
+    } catch (error) {
+      rethrowPhonePeProviderError(error);
+    }
   },
 
   async createSdkOrder({ merchantOrderId, amountPaise, redirectUrl, credentials, tenantId }) {
@@ -298,20 +322,24 @@ export const phonePeProvider = {
     }
     assertLiveCredentials(credentials);
     const client = getClientFor(credentials, tenantId);
-    const request = CreateSdkOrderRequest.StandardCheckoutBuilder()
-      .merchantOrderId(merchantOrderId)
-      .amount(amountPaise)
-      .redirectUrl(redirectUrl)
-      .build();
-    const response = await client.createSdkOrder(request);
-    const phonePeEnvironment = credentials?.environment ?? env.PHONEPE_ENV;
-    return {
-      providerOrderId: response.orderId,
-      token: response.token,
-      gatewayUrl: phonePeSdkWebGatewayUrl(response.token, phonePeEnvironment),
-      status: response.state,
-      expireAt: response.expireAt,
-    };
+    try {
+      const request = CreateSdkOrderRequest.StandardCheckoutBuilder()
+        .merchantOrderId(merchantOrderId)
+        .amount(amountPaise)
+        .redirectUrl(redirectUrl)
+        .build();
+      const response = await client.createSdkOrder(request);
+      const phonePeEnvironment = credentials?.environment ?? env.PHONEPE_ENV;
+      return {
+        providerOrderId: response.orderId,
+        token: response.token,
+        gatewayUrl: phonePeSdkWebGatewayUrl(response.token, phonePeEnvironment),
+        status: response.state,
+        expireAt: response.expireAt,
+      };
+    } catch (error) {
+      rethrowPhonePeProviderError(error);
+    }
   },
 
   async getOrderStatus(merchantOrderId, credentials, tenantId) {
