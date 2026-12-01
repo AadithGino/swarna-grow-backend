@@ -2264,14 +2264,9 @@ async function reuseLiveSchemeCheckout(req) {
   }).lean();
   if (!intents.length) return null;
   const requested = Number(req.body?.amountPaise);
+  // A different amount starts its own checkout; cycle capacity already counts the open one.
   const match = intents.find((row) => row.amountPaise === requested);
-  if (!match) {
-    const amount = moneyRef(intents[0].amountPaise).amountDisplay;
-    throw errors.business(
-      "PAYMENT_CHECKOUT_OPEN",
-      `A payment of ${amount} is still open with PhonePe. Finish that checkout before starting another amount.`,
-    );
-  }
+  if (!match) return null;
   const payment = match.paymentId
     ? await Payment.findOne({
       _id: match.paymentId,

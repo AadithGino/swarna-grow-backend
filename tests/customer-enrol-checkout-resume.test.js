@@ -218,6 +218,19 @@ test("enrol with a new key reuses the unpaid scheme for the same plan and amount
   assert.equal(afterFailure.body.data.scheme.id, first.body.data.scheme.id);
   assert.equal(await Scheme.countDocuments({ tenantId: tenant._id, customerId: customer._id }), 1);
 
+  const schemeId = first.body.data.scheme.id;
+  const range = await request(app)
+    .get(`/api/v1/app/schemes/${schemeId}/payable-range`)
+    .set("authorization", `Bearer ${token}`);
+  assert.equal(range.status, 200);
+  const differentAmount = await request(app)
+    .post(`/api/v1/app/schemes/${schemeId}/payment-intents`)
+    .set("authorization", `Bearer ${token}`)
+    .set("x-idempotency-key", randomUUID())
+    .send({ amountPaise: 300_000, expectedPositionVersion: range.body.data.positionVersion, redirectUrl });
+  assert.equal(differentAmount.status, 201, JSON.stringify(differentAmount.body));
+  assert.equal(await PaymentIntent.countDocuments({ tenantId: tenant._id, schemeId, status: "PENDING" }), 2);
+
   const otherAmount = await enrol(randomUUID(), { ...body, installmentAmountPaise: 200_000 });
   assert.equal(otherAmount.status, 201);
   assert.notEqual(otherAmount.body.data.scheme.id, first.body.data.scheme.id);
