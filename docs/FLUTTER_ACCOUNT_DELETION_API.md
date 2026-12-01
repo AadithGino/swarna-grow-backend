@@ -3,6 +3,7 @@
 **Audience:** Flutter customer app engineers  
 **API prefix:** `/api/v1`  
 **Auth:** Customer access JWT (`Authorization: Bearer …`, `typ=CUSTOMER`)  
+**Verified against backend commit:** `a820460`  
 **Canonical copies:**  
 - `swarnagrow-backend/docs/FLUTTER_ACCOUNT_DELETION_API.md`  
 - `SwarnaGrow-Tenant-Admin/docs/FLUTTER_ACCOUNT_DELETION_API.md`
