@@ -86,12 +86,16 @@ export async function initiatePhonePeCustomerCheckout({
   }
 
   try {
+    const browserRedirect =
+      checkoutChannel === "hosted"
+      || (checkoutChannel === "auto" && !preferPhonePeSdkOrder(clientPlatform));
     const provider = await initiatePhonePeCustomerWebCheckout({
       merchantOrderId: merchantRef,
       amountPaise,
       redirectUrl,
       credentials,
       tenantId,
+      preferUpiIntentOnly: browserRedirect ? false : undefined,
     });
     return {
       ...provider,

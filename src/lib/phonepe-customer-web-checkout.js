@@ -17,14 +17,18 @@ export async function initiatePhonePeCustomerWebCheckout({
   redirectUrl,
   credentials,
   tenantId,
+  /** Browser redirect checkout must not use UPI-intent-only (breaks mobile web). */
+  preferUpiIntentOnly,
 }) {
+  const defaults = customerPhonePeWebCheckoutOptions();
   const provider = await phonePeProvider.createPayment({
     merchantOrderId,
     amountPaise,
     redirectUrl,
     credentials,
     tenantId,
-    ...customerPhonePeWebCheckoutOptions(),
+    ...defaults,
+    preferUpiIntentOnly: preferUpiIntentOnly ?? defaults.preferUpiIntentOnly,
   });
   return {
     ...provider,

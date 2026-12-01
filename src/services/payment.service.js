@@ -1895,7 +1895,7 @@ export async function initiateProviderForReservedIntent(req, reserved) {
     ? await Payment.findById(reserved.paymentId).select("status providerTransactionId providerPayload").lean()
     : null;
   const existingCheckout = reopenablePhonePeCheckout(existingPayment);
-  if (existingCheckout) {
+  if (existingCheckout && !sdkCheckoutUnusableForRequest(req, existingPayment)) {
     const environment = credentials.environment ?? null;
     return {
       ...reserved.intent,
