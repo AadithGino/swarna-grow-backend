@@ -1,4 +1,10 @@
-import { AuditEntityType, GrievanceMessageType, GrievancePriority, GrievanceStatus } from "../constants/enums.js";
+import {
+  AuditEntityType,
+  GrievanceCategory,
+  GrievanceMessageType,
+  GrievancePriority,
+  GrievanceStatus,
+} from "../constants/enums.js";
 import { Customer, Grievance } from "../models/index.js";
 import { createId } from "../lib/ids.js";
 import { errors, AppError } from "../lib/app-error.js";
@@ -166,6 +172,134 @@ export async function createGrievance(req) {
     return { ...row.toObject(), auditEventId };
   });
 }
+
+const ACCOUNT_DELETION_SUBJECT = "Delete my account (app profile)";
+
+function buildAccountDeletionDescription(customer, reason) {
+  const lines = [
+    "The customer requested deletion of their SwarnaGrow customer account and personal data held for this jeweller.",
+    "",
+    `Customer ID: ${customer._id}`,
+    `Mobile: ${customer.mobile ?? "—"}`,
+    `Name: ${customer.name ?? "—"}`,
+  ];
+  if (reason?.trim()) {
+    lines.push("", `Customer reason: ${reason.trim()}`);
+  }
+  lines.push(
+    "",
+    "Auto-created for Google Play / Apple App Store account-deletion requirements.",
+    "Staff: verify identity, resolve active schemes/orders/KYC per policy, then delete or anonymize the customer record and confirm with the customer.",
+  );
+  return lines.join("\n");
+}
+
+function mapAccountDeletionTicket(row, { alreadyRequested = false } = {}) {
+  return {
+    grievanceId: row._id,
+    ticketNumber: row.ticketNumber,
+    category: row.category,
+    status: row.status,
+    priority: row.priority,
+    subject: row.subject,
+    createdAt: row.createdAt,
+    alreadyRequested,
+    message:
+      "Your deletion request was received. Support will process it after verifying your identity and any open schemes or orders.",
+  };
+}
+
+export async function getCustomerAccountDeletionRequest(req) {
+  if (req.auth.type !== "CUSTOMER") {
+    throw errors.forbidden("This endpoint is for signed-in customers only.");
+  }
+  const row = await Grievance.findOne({
+    tenantId: req.auth.tenantId,
+    customerId: req.auth.id,
+    category: GrievanceCategory.ACCOUNT_DELETION,
+    status: { $in: ACTIVE_GRIEVANCE_STATUSES },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+  return {
+    active: row ? mapAccountDeletionTicket(row) : null,
+    policyUrl: "/privacy-policy",
+  };
+}
+
+/** Play / App Store: in-app account deletion request → support ticket in admin Grievances. */
+export async function requestCustomerAccountDeletion(req) {
+  if (req.auth.type !== "CUSTOMER") {
+    throw errors.forbidden("This endpoint is for signed-in customers only.");
+  }
+  return withTransaction(async (session) => {
+    const customer = await Customer.findOne({
+      _id: req.auth.id,
+      tenantId: req.auth.tenantId,
+    })
+      .session(session)
+      .lean();
+    if (!customer) throw errors.notFound("Customer");
+
+    const existing = await Grievance.findOne({
+      tenantId: req.auth.tenantId,
+      customerId: req.auth.id,
+      category: GrievanceCategory.ACCOUNT_DELETION,
+      status: { $in: ACTIVE_GRIEVANCE_STATUSES },
+    })
+      .session(session)
+      .lean();
+    if (existing) {
+      return mapAccountDeletionTicket(existing, { alreadyRequested: true });
+    }
+
+    const grievanceId = createId("grievance");
+    const createdAt = new Date();
+    const priority = GrievancePriority.HIGH;
+    const number = await nextSequence(req.auth.tenantId, `grievance:${createdAt.getFullYear()}`, session);
+    const description = buildAccountDeletionDescription(customer, req.body.reason);
+    const row = (
+      await Grievance.create(
+        [
+          {
+            _id: grievanceId,
+            tenantId: req.auth.tenantId,
+            branchId: customer.branchId ?? req.auth.branchId ?? null,
+            customerId: customer._id,
+            ticketNumber: `SG-${createdAt.getFullYear()}-${String(number).padStart(6, "0")}`,
+            category: GrievanceCategory.ACCOUNT_DELETION,
+            priority,
+            subject: ACCOUNT_DELETION_SUBJECT,
+            description,
+            attachmentUploadIds: [],
+            firstResponseDueAt: dueAt(createdAt, priority),
+            messages: [
+              {
+                type: GrievanceMessageType.PUBLIC_REPLY,
+                actorType: "CUSTOMER",
+                actorId: customer._id,
+                body: description,
+                attachmentUploadIds: [],
+              },
+            ],
+          },
+        ],
+        { session },
+      )
+    )[0];
+    await writeAudit({
+      req,
+      action: "GRIEVANCE_CREATED",
+      entityType: AuditEntityType.GRIEVANCE,
+      entityId: row._id,
+      after: row.toObject(),
+      session,
+      metadata: { source: "ACCOUNT_DELETION_REQUEST" },
+    });
+    return mapAccountDeletionTicket(row.toObject(), { alreadyRequested: false });
+  });
+}
+
 export async function listGrievances(req) {
   const filters = {};
   for (const key of ["status", "category", "priority", "assigneeId"]) if (req.query[key]) filters[key] = req.query[key];

@@ -1088,6 +1088,13 @@ export const goldRateBody = z
   .superRefine((value, context) => {
     refineCalendarDateField(context, ["effectiveDate"], value.effectiveDate);
   });
+export const accountDeletionRequestBody = z.object({
+  confirm: z.literal(true, {
+    errorMap: () => ({ message: "You must confirm account deletion to continue." }),
+  }),
+  reason: z.string().trim().max(2000).optional(),
+});
+
 export const grievanceBody = z.object({
   category: enumSchema(E.GrievanceCategory),
   subject: z.string().min(5).max(140),

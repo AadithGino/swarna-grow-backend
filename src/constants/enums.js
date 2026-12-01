@@ -260,6 +260,7 @@ export const GrievanceCategory = makeEnum(
   "KYC",
   "WHATSAPP",
   "STAFF_SERVICE",
+  "ACCOUNT_DELETION",
   "OTHER",
 );
 export const GrievancePriority = makeEnum("LOW", "NORMAL", "HIGH", "URGENT");

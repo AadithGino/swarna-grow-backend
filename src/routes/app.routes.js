@@ -27,6 +27,7 @@ import {
   nomineeBody,
   nomineeVersionBody,
   kycSubmitBody,
+  accountDeletionRequestBody,
   grievanceBody,
   grievanceReopenBody,
   cursorQuery,
@@ -685,6 +686,13 @@ appRouter.post(
   asyncHandler(ecommerce.shopCompleteTestHarnessPayment),
 );
 
+appRouter.get("/account/deletion-request", asyncHandler(appCustomer.getAccountDeletionRequest));
+appRouter.post(
+  "/account/deletion-request",
+  validate({ body: accountDeletionRequestBody }),
+  idempotent,
+  asyncHandler(appCustomer.requestAccountDeletion),
+);
 appRouter.post("/grievances", requireCustomerAppWrite, validate({ body: grievanceBody }), idempotent, asyncHandler(operations.createGrievance));
 appRouter.get("/grievances", asyncHandler(operations.grievances));
 appRouter.get("/grievances/:grievanceId", asyncHandler(operations.grievanceDetail));

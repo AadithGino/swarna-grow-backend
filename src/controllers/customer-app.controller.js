@@ -10,6 +10,7 @@ import {
   paymentLinkSdkCheckoutDto,
 } from "../lib/customer-app-dto.js";
 import * as payments from "../services/payment.service.js";
+import * as grievance from "../services/grievance.service.js";
 import { PaymentPattern } from "../constants/enums.js";
 import { Scheme } from "../models/index.js";
 import { errors, AppError } from "../lib/app-error.js";
@@ -277,3 +278,9 @@ export const getIntent = async (req, res) => {
     ...paymentIntentPollDto({ intent, payment, scheme }),
   });
 };
+
+export const getAccountDeletionRequest = async (req, res) =>
+  sendSuccess(res, await grievance.getCustomerAccountDeletionRequest(req));
+
+export const requestAccountDeletion = async (req, res) =>
+  sendSuccess(res, await grievance.requestCustomerAccountDeletion(req), {}, 201);
