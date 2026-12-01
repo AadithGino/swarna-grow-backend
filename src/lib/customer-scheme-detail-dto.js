@@ -146,7 +146,7 @@ function refDisplay(ref) {
 function paymentStatusLabel(status) {
   const map = {
     SUCCESS: "Successful",
-    PENDING: "Processing",
+    PENDING: "Confirming payment",
     FAILED: "Failed",
     REVERSED: "Reversed",
     UNALLOCATED_PENDING_REVIEW: "Under review",
@@ -734,7 +734,8 @@ export function mapHomeSchemeCard(scheme, extras = {}) {
       progressDetail = `Capped phase cap ${moneyRef(scheme.lockedAveragePaise).amountDisplay}/month (snapshotted)`;
     }
     nextActionLabel = "Contribute any time";
-    canPay = canPay && scheme.status === "ACTIVE";
+    // A failed first checkout leaves the scheme awaiting payment. The customer can try again.
+    canPay = canPay && ["ACTIVE", "PENDING_PAYMENT"].includes(scheme.status);
   } else {
     progressPhase = "CAPPED";
     cappedProgress = flexibleCappedProgress(scheme);

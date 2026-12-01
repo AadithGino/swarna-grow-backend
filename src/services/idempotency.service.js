@@ -11,15 +11,36 @@ export function hashIdempotencyBody(body) {
   return sha256(stable(body ?? {}));
 }
 
-/** Allow retry when provider init failed without a durable checkout token. */
-function isRepairablePaymentInitFailedRecord(record) {
-  if (record?.state !== "COMPLETED" || record.responseStatus !== 422) return false;
-  const code = record.responseBody?.error?.code;
-  return (
-    code === "PAYMENT_INIT_FAILED"
-    || code === "PAYMENT_INITIATION_UNCERTAIN"
-    || code === "PAYMENT_GATEWAY_UNAUTHORIZED"
-  );
+/**
+ * Rejections that depend on state which can change (open checkout, cycle room, rate, tenant switches).
+ * They had no side effects, so the same key runs again instead of replaying the old answer.
+ */
+const RETRYABLE_REJECTION_CODES = new Set([
+  "PAYMENT_INIT_FAILED",
+  "PAYMENT_INITIATION_UNCERTAIN",
+  "PAYMENT_GATEWAY_UNAUTHORIZED",
+  "PAYMENT_GATEWAY_NOT_CONFIGURED",
+  "PAYMENT_CHECKOUT_OPEN",
+  "PAYMENT_LINK_BUSY",
+  "PAYMENT_POSITION_CHANGED",
+  "PAYMENT_COUNT_LIMIT_REACHED",
+  "CURRENT_CYCLE_CAP_REACHED",
+  "CURRENT_CYCLE_INCOMPLETE",
+  "AMOUNT_ABOVE_MAXIMUM",
+  "AMOUNT_BELOW_MINIMUM",
+  "AMOUNT_LEAVES_SMALL_REMAINDER",
+  "INVALID_PAYMENT_AMOUNT",
+  "GOLD_RATE_NOT_SET",
+  "VERSION_CONFLICT",
+  "CUSTOMER_PAYMENTS_DISABLED",
+  "CUSTOMER_APP_VIEW_ONLY",
+  "PLATFORM_CAPABILITY_DISABLED",
+]);
+
+function isRetryableRejectedRecord(record) {
+  if (record?.state !== "COMPLETED") return false;
+  if (!(record.responseStatus >= 400 && record.responseStatus < 500)) return false;
+  return RETRYABLE_REJECTION_CODES.has(record.responseBody?.error?.code);
 }
 
 async function resolveExistingIdempotencyRecord({ tenantId, actorId, endpoint, key, bodyHash }) {
@@ -78,8 +99,8 @@ async function handleExistingIdempotencyRecord(record, { tenantId, actorId, endp
     }
     throw new AppError("REQUEST_IN_PROGRESS", "An identical request is already being processed.", 409);
   }
-  if (isRepairablePaymentInitFailedRecord(record)) {
-    await IdempotencyRecord.deleteOne({ _id: record._id, state: "COMPLETED", responseStatus: 422 });
+  if (isRetryableRejectedRecord(record)) {
+    await IdempotencyRecord.deleteOne({ _id: record._id, state: "COMPLETED", responseStatus: record.responseStatus });
     const repaired = await IdempotencyRecord.create({
       tenantId,
       actorId,

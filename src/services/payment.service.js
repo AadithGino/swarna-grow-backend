@@ -59,7 +59,8 @@ import {
   readCheckoutChannel,
   readClientPlatform,
 } from "../lib/phonepe-customer-checkout-init.js";
-import { mergePhonePeProviderInitPayload } from "../lib/phonepe-customer-web-checkout.js";
+import { mergePhonePeProviderInitPayload, reopenablePhonePeCheckout } from "../lib/phonepe-customer-web-checkout.js";
+import { phonePeSdkWebGatewayUrl } from "../lib/phonepe-gateway-url.js";
 import { nextSchemeLedgerSequence, nextSequence } from "./sequence.service.js";
 import { dateMatch, searchRegex } from "../lib/query-filters.js";
 import {
@@ -309,7 +310,7 @@ function checkAmount(quote, amountPaise) {
     quote.paymentIncrementPaise > 1 &&
     amountPaise % quote.paymentIncrementPaise !== 0 &&
     !(
-      quote.allowFinalRemainderBelowMinimum &&
+      (quote.allowFinalRemainderBelowMinimum || quote.finalRemainderBelowMinimum) &&
       amountPaise === quote.maxPayablePaise
     )
   ) {
@@ -319,6 +320,29 @@ function checkAmount(quote, amountPaise) {
       quote,
     );
   }
+}
+
+/** New capped-phase payments must not leave a leftover the plan would refuse as too small. */
+export function assertNoStrandedCappedRemainder(quote, amountPaise) {
+  if (quote?.phase !== "CAPPED" || quote.allowFinalRemainderBelowMinimum) return;
+  const minimum = quote.phaseMinimumPaymentPaise;
+  if (!(minimum > 0) || quote.capPaise == null) return;
+  const open = quote.capPaise - (quote.paidPaise ?? 0) - (quote.reservedPaise ?? 0);
+  const leftover = open - amountPaise;
+  if (leftover > 0 && leftover < minimum) {
+    const payAll = moneyRef(open).amountDisplay;
+    const keep = moneyRef(minimum).amountDisplay;
+    throw errors.business(
+      "AMOUNT_LEAVES_SMALL_REMAINDER",
+      `Pay ${payAll} to finish this month, or leave at least ${keep} for a later payment.`,
+      { remainingThisCyclePaise: open, minimumPaymentPaise: minimum },
+    );
+  }
+}
+
+function checkNewPaymentAmount(quote, amountPaise) {
+  checkAmount(quote, amountPaise);
+  assertNoStrandedCappedRemainder(quote, amountPaise);
 }
 
 function readExpectedPositionVersion(body = {}) {
@@ -775,7 +799,8 @@ async function recordPaymentInSession(session, req, override) {
   if (quote?.targetCycle) req.body.targetCycle = quote.targetCycle;
   if (quote) {
     try {
-      checkAmount(quote, req.body.amountPaise);
+      if (override.gateway) checkAmount(quote, req.body.amountPaise);
+      else checkNewPaymentAmount(quote, req.body.amountPaise);
     } catch (error) {
       if (!gatewayLateSuccess) throw error;
       quote = null;
@@ -1528,7 +1553,7 @@ export async function reservePaymentLinkInSession(
       reservedPaise,
       session,
     });
-    checkAmount(available, req.body.amountPaise);
+    checkNewPaymentAmount(available, req.body.amountPaise);
     scheme.positionVersion += 1;
     scheme.version += 1;
     positionVersion = scheme.positionVersion;
@@ -1752,7 +1777,7 @@ export async function reservePaymentIntentInSession(session, req) {
     reservedPaise,
     session,
   });
-  checkAmount(availableQuote, req.body.amountPaise);
+  checkNewPaymentAmount(availableQuote, req.body.amountPaise);
   scheme.positionVersion += 1;
   scheme.version += 1;
   await scheme.save({ session });
@@ -1814,6 +1839,23 @@ export async function initiateProviderForReservedIntent(req, reserved) {
   assertCustomerPaymentsEnabled(tenant);
   assertRedirectUrlAllowed(req.body.redirectUrl, tenant);
   const credentials = await gatewayCredentials(reserved.tenantId);
+  const existingPayment = reserved.paymentId
+    ? await Payment.findById(reserved.paymentId).select("status providerTransactionId providerPayload").lean()
+    : null;
+  const existingCheckout = reopenablePhonePeCheckout(existingPayment);
+  if (existingCheckout) {
+    const environment = credentials.environment ?? null;
+    return {
+      ...reserved.intent,
+      paymentId: reserved.paymentId,
+      providerOrderId: existingCheckout.providerOrderId,
+      redirectUrl: existingCheckout.hostedUrl,
+      token: existingCheckout.token,
+      gatewayUrl: existingCheckout.hostedUrl
+        ?? (existingCheckout.token ? phonePeSdkWebGatewayUrl(existingCheckout.token, environment) : null),
+      phonePeEnvironment: environment,
+    };
+  }
   const provider = await initiatePhonePeCustomerCheckout({
     merchantOrderId: reserved.intent._id,
     amountPaise: reserved.intent.amountPaise,
@@ -1931,7 +1973,7 @@ async function renewFlexibleLinkReservation(link) {
       reservedPaise,
       session,
     });
-    checkAmount(adjusted, link.amountPaise);
+    checkNewPaymentAmount(adjusted, link.amountPaise);
     scheme.positionVersion += 1;
     scheme.version += 1;
     await scheme.save({ session });
@@ -2157,7 +2199,97 @@ export async function initiatePublicPayment(req) {
     );
   }
 }
+const OPEN_CHECKOUT_RECHECK_MS = 20_000;
+
+function gatewayCheckoutCheckedRecently(payment) {
+  const at = payment?.gatewayLastReconcileAt ? new Date(payment.gatewayLastReconcileAt).getTime() : 0;
+  if (!at || Date.now() - at > OPEN_CHECKOUT_RECHECK_MS) return false;
+  const outcome = payment.gatewayLastReconcileOutcome;
+  return outcome === "STILL_PENDING" || outcome === "TRANSIENT_ERROR" || outcome === "LEASE_BUSY";
+}
+
+/** Ask PhonePe about open scheme checkouts before the customer sees the scheme or starts another payment. */
+export async function settleOpenSchemeGatewayCheckouts(tenantId, schemeId) {
+  if (!tenantId || !schemeId) return;
+  const payments = await Payment.find({
+    tenantId,
+    schemeId,
+    status: PaymentStatus.PENDING,
+    mode: PaymentMode.ONLINE_GATEWAY,
+  }).lean();
+  for (const payment of payments) {
+    if (gatewayCheckoutCheckedRecently(payment)) continue;
+    const reopenable = reopenablePhonePeCheckout(payment);
+    if (!payment.providerTransactionId && !reopenable) {
+      const intent = await PaymentIntent.findOne({
+        tenantId,
+        paymentId: payment._id,
+        status: PaymentIntentStatus.PENDING,
+      }).lean();
+      if (intent) {
+        await rollbackFailedPaymentIntentReservation(
+          { intent, paymentId: payment._id },
+          new Error("Checkout never started"),
+        );
+      }
+      continue;
+    }
+    try {
+      const { reconcileGatewayPayment } = await import("./phonepe-reconcile.service.js");
+      const result = await reconcileGatewayPayment(payment, {
+        source: "CUSTOMER_PAY_START",
+        leaseWorkerLabel: "customer-scheme",
+      });
+      if (result?.outcome === "LEASE_BUSY") {
+        await reconcileGatewayPayment(payment, { source: "CUSTOMER_PAY_START" });
+      }
+    } catch (error) {
+      logger.warn(
+        { err: error, paymentId: payment._id, schemeId },
+        "Open scheme checkout could not be reconciled",
+      );
+    }
+  }
+}
+
+async function reuseLiveSchemeCheckout(req) {
+  const schemeId = req.params?.schemeId ?? req.body?.schemeId;
+  const tenantId = req.auth?.tenantId;
+  await settleOpenSchemeGatewayCheckouts(tenantId, schemeId);
+  const intents = await PaymentIntent.find({
+    tenantId,
+    schemeId,
+    status: PaymentIntentStatus.PENDING,
+    reservationExpiresAt: { $gt: new Date() },
+  }).lean();
+  if (!intents.length) return null;
+  const requested = Number(req.body?.amountPaise);
+  const match = intents.find((row) => row.amountPaise === requested);
+  if (!match) {
+    const amount = moneyRef(intents[0].amountPaise).amountDisplay;
+    throw errors.business(
+      "PAYMENT_CHECKOUT_OPEN",
+      `A payment of ${amount} is still open with PhonePe. Finish that checkout before starting another amount.`,
+    );
+  }
+  const payment = match.paymentId
+    ? await Payment.findOne({
+      _id: match.paymentId,
+      tenantId,
+      status: PaymentStatus.PENDING,
+    }).lean()
+    : null;
+  if (!payment) return null;
+  return initiateProviderForReservedIntent(req, {
+    intent: match,
+    paymentId: payment._id,
+    tenantId,
+  });
+}
+
 export async function createPaymentIntent(req) {
+  const reused = await reuseLiveSchemeCheckout(req);
+  if (reused) return reused;
   let reserved;
   await withTransaction(async (session) => {
     reserved = await reservePaymentIntentInSession(session, req);
@@ -2171,6 +2303,8 @@ export async function createPaymentIntent(req) {
 }
 
 export async function createSdkPaymentIntent(req) {
+  const reused = await reuseLiveSchemeCheckout(req);
+  if (reused) return reused;
   let reserved;
   await withTransaction(async (session) => {
     const scheme = await Scheme.findOne({
@@ -2199,7 +2333,7 @@ export async function createSdkPaymentIntent(req) {
       reservedPaise,
       session,
     });
-    checkAmount(availableQuote, req.body.amountPaise);
+    checkNewPaymentAmount(availableQuote, req.body.amountPaise);
     scheme.positionVersion += 1;
     scheme.version += 1;
     await scheme.save({ session });

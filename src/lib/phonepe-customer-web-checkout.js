@@ -116,5 +116,32 @@ export function mergePhonePeProviderInitPayload(existing, { checkoutChannel, pro
     phonePeInitiatedAt: base.phonePeInitiatedAt ?? new Date().toISOString(),
   };
   if (hostedUrl) next.checkoutRedirectUrl = hostedUrl;
+  if (
+    checkoutChannel === PhonePePersistedCheckoutChannel.SDK_ORDER
+    && typeof provider?.token === "string"
+    && provider.token
+  ) {
+    next.phonePeSdkToken = provider.token;
+  }
   return next;
+}
+
+/** Checkout already created for this reservation. Reuse it instead of calling PhonePe again. */
+export function reopenablePhonePeCheckout(payment) {
+  if (!payment || payment.status !== "PENDING") return null;
+  const payload = payment.providerPayload ?? {};
+  const channel = payload.phonePeCheckoutChannel;
+  const providerOrderId = payment.providerTransactionId ?? payload.phonePeProviderOrderId ?? null;
+  if (!providerOrderId) return null;
+  if (channel === PhonePePersistedCheckoutChannel.SDK_ORDER) {
+    const token = typeof payload.phonePeSdkToken === "string" ? payload.phonePeSdkToken : "";
+    if (!token) return null;
+    return { channel, providerOrderId, token, hostedUrl: null };
+  }
+  if (channel === PhonePePersistedCheckoutChannel.HOSTED_REDIRECT) {
+    const hostedUrl = readPersistedPhonePeCheckoutRedirectUrl(payment);
+    if (!hostedUrl) return null;
+    return { channel, providerOrderId, token: null, hostedUrl };
+  }
+  return null;
 }

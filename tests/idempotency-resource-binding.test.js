@@ -84,6 +84,45 @@ test("legacy PAYMENT_INIT_FAILED record is repaired under new endpoint identity"
   assert.equal(await IdempotencyRecord.countDocuments({ tenantId, key, responseStatus: 422 }), 0);
 });
 
+async function storedRejection({ code, status }) {
+  const tenantId = createId("tenant");
+  const actorId = createId("customer");
+  const key = `idem-${code}`;
+  const body = { planId: "plan_1", installmentAmountPaise: 500000 };
+  const endpoint = "POST /api/v1/app/schemes/enrol";
+  await IdempotencyRecord.create({
+    tenantId,
+    actorId,
+    endpoint,
+    key,
+    bodyHash: hashIdempotencyBody(body),
+    state: "COMPLETED",
+    responseStatus: status,
+    responseBody: { success: false, error: { code, message: "old" } },
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
+  return beginIdempotency({ tenantId, actorId, endpoint, key, body });
+}
+
+for (const [code, status] of [
+  ["PAYMENT_CHECKOUT_OPEN", 422],
+  ["CURRENT_CYCLE_CAP_REACHED", 422],
+  ["PAYMENT_COUNT_LIMIT_REACHED", 422],
+  ["PAYMENT_POSITION_CHANGED", 409],
+  ["CUSTOMER_PAYMENTS_DISABLED", 403],
+]) {
+  test(`stored ${code} rejection runs again on the same key`, async () => {
+    const started = await storedRejection({ code, status });
+    assert.equal(started.replay, false);
+    assert.equal(started.record.state, "PROCESSING");
+  });
+}
+
+test("stored permanent rejection is still replayed on the same key", async () => {
+  const started = await storedRejection({ code: "PLAN_NOT_FOUND", status: 404 });
+  assert.equal(started.replay, true);
+});
+
 test("same key on another resource rejects without replaying", async () => {
   const tenantId = createId("tenant");
   const actorId = createId("user");

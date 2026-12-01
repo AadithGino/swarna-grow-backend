@@ -54,6 +54,7 @@
     "seed:ritu-gold": "node --env-file=.env scripts/seed-ritu-gold-demo.js",
     "seed:my-dream-diamond": "node --env-file=.env scripts/seed-my-dream-diamond.js",
     "seed:happy-gold": "node --env-file=.env scripts/seed-happy-gold.js",
+    "patch:happy-gold-weight": "node --env-file=.env scripts/patch-happy-gold-weight-plan.js",
     "seed:kairali-adivad": "node --env-file=.env scripts/seed-kairali-adivad.js",
     "patch:kairali-adivad-flex-gold": "node --env-file=.env scripts/patch-kairali-adivad-flex-gold.js",
     "patch:kairali-adivad-collect-now-cycles": "node --env-file=.env scripts/patch-kairali-adivad-collect-now-cycles.js",

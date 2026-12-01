@@ -443,7 +443,7 @@ test("fixed expiry: provider success after reservation expiry is UNALLOCATED onc
   assert.equal((await Payment.findById(init.body.data.paymentId).lean()).status, PaymentStatus.UNALLOCATED_PENDING_REVIEW);
 });
 
-test("PENDING_PAYMENT enrollment expires when mandatory first-payment reservation expires", async () => {
+test("PENDING_PAYMENT enrollment stays payable when the first-payment reservation expires", async () => {
   const now = new Date();
   const past = new Date(now.getTime() - 120_000);
   const { scheme, user } = await seedFixedScheme({ status: SchemeStatus.PENDING_PAYMENT });
@@ -458,5 +458,31 @@ test("PENDING_PAYMENT enrollment expires when mandatory first-payment reservatio
   );
   await PaymentLink.updateOne({ _id: link.id }, { $set: { expiresAt: past } });
   await runPaymentExpiry(now, { maxBatches: 3, batchSize: 20 });
+  assert.equal((await Scheme.findById(scheme._id).lean()).status, SchemeStatus.PENDING_PAYMENT);
+  assert.equal((await PaymentIntent.findById(stored.paymentIntentId).lean()).status, PaymentIntentStatus.EXPIRED);
+  const quote = await payableRange(staffReq(scheme, user, {}), await Scheme.findById(scheme._id).lean());
+  assert.ok(quote.maxPayablePaise > 0);
+});
+
+test("PENDING_PAYMENT enrollment expires after the grace period with no open checkout", async () => {
+  const { scheme } = await seedFixedScheme({ status: SchemeStatus.PENDING_PAYMENT });
+  const graceHours = 168;
+  await Scheme.collection.updateOne(
+    { _id: scheme._id },
+    { $set: { createdAt: new Date(Date.now() - (graceHours + 1) * 3_600_000) } },
+  );
+  const result = await runPaymentExpiry(new Date(), { maxBatches: 2, batchSize: 20 });
+  assert.equal(result.pendingEnrolmentsExpired, 1);
   assert.equal((await Scheme.findById(scheme._id).lean()).status, SchemeStatus.ENROLMENT_EXPIRED);
+});
+
+test("PENDING_PAYMENT enrollment past grace stays open while a checkout is live", async () => {
+  const { scheme, user } = await seedFixedScheme({ status: SchemeStatus.PENDING_PAYMENT });
+  await createPaymentLink(staffReq(scheme, user, { schemeId: scheme._id, amountPaise: 100_000 }));
+  await Scheme.collection.updateOne(
+    { _id: scheme._id },
+    { $set: { createdAt: new Date(Date.now() - 200 * 3_600_000) } },
+  );
+  await runPaymentExpiry(new Date(), { maxBatches: 2, batchSize: 20 });
+  assert.equal((await Scheme.findById(scheme._id).lean()).status, SchemeStatus.PENDING_PAYMENT);
 });

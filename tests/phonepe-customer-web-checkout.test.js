@@ -4,6 +4,7 @@ import {
   mapPhonePeCustomerCheckoutResponse,
   mergePhonePeProviderInitPayload,
   PhonePePersistedCheckoutChannel,
+  reopenablePhonePeCheckout,
 } from "../src/lib/phonepe-customer-web-checkout.js";
 import { normalizePhonePeMerchantOrderId } from "../src/lib/phonepe-gateway-merchant-order-id.js";
 
@@ -27,7 +28,16 @@ test("mergePhonePeProviderInitPayload stores PhonePe order id for dashboard look
   });
   assert.equal(payload.phonePeCheckoutChannel, "SDK_ORDER");
   assert.equal(payload.phonePeProviderOrderId, "OMO123");
+  assert.equal(payload.phonePeSdkToken, "tok");
   assert.equal(payload.checkoutRedirectUrl, undefined);
+  const reopened = reopenablePhonePeCheckout({
+    status: "PENDING",
+    providerTransactionId: "OMO123",
+    providerPayload: payload,
+  });
+  assert.equal(reopened?.token, "tok");
+  assert.equal(reopened?.providerOrderId, "OMO123");
+  assert.equal(reopenablePhonePeCheckout({ status: "FAILED", providerPayload: payload }), null);
 });
 
 test("mapPhonePeCustomerCheckoutResponse respects persisted channel over stale payload", () => {

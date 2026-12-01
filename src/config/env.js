@@ -189,6 +189,8 @@ export function parseEnv(source = process.env) {
     REMINDER_MAX_SCHEMES_PER_TENANT_PER_RUN: boundedInt(10, 50_000, 500),
     PAYMENT_EXPIRY_BATCH_SIZE: boundedInt(10, 1000, 100),
     PAYMENT_EXPIRY_MAX_BATCHES_PER_RUN: boundedInt(1, 500, 20),
+    /** Unpaid enrolments stay payable this long after a failed or abandoned first checkout. */
+    PENDING_ENROLMENT_EXPIRY_HOURS: boundedInt(1, 8_760, 168),
     MAINTENANCE_CURSOR_TTL_SEC: boundedInt(3_600, 2_592_000, 604_800),
     MAINTENANCE_SCAN_LEASE_MS: boundedInt(5_000, 900_000, 120_000),
     SCHEDULER_JOB_ATTEMPTS: boundedInt(1, 20, 3),

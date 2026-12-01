@@ -4,6 +4,7 @@ import { foldGoldAccrualNet } from "../lib/gold-accrual-netting.js";
 import { currentGoldRate22K } from "../lib/gold-rate-lookup.js";
 import { assertCollectionAmountsAtRate, buildCollectionSchedule, resolveCollectionFrequency } from "../lib/collection-schedule.js";
 import { withDurableEnrolment } from "../lib/enrolment-operation.js";
+import { reopenablePhonePeCheckout } from "../lib/phonepe-customer-web-checkout.js";
 import {
   AuditEntityType,
   FirstInstallmentMode,
@@ -34,6 +35,7 @@ import { createId } from "../lib/ids.js";
 import { paginate } from "../lib/pagination.js";
 import { computeFlexibleLockCapDetails } from "../lib/flexible-cap.js";
 import {
+  CUSTOMER_APP_ACTIVE_SCHEME_STATUSES,
   ENROLMENT_CAPACITY_STATUSES,
   ONE_ACTIVE_SCHEME_CONFLICT_STATUSES,
   OPEN_ENROLLMENT_STATUSES,
@@ -86,6 +88,7 @@ import {
   paymentGoldAccrualDto,
 } from "../lib/payment-gold-dto.js";
 import {
+  customerPaymentVisibilityStatusFilter,
   isPositiveNetContributionPayment,
   netAmountPaiseFromDoc,
   paymentFinancialHistoryStatusFilter,
@@ -1060,8 +1063,17 @@ export async function customerEnrolWithCheckout(req) {
         },
         "Customer enrolment PhonePe initiation failed after local commit",
       );
+      const payment = reservedIntent.paymentId
+        ? await Payment.findById(reservedIntent.paymentId)
+          .select("status providerTransactionId providerPayload")
+          .lean()
+        : null;
+      if (!reopenablePhonePeCheckout(payment)) {
+        const { rollbackFailedPaymentIntentReservation } = await import("./payment.service.js");
+        await rollbackFailedPaymentIntentReservation(reservedIntent, error);
+      }
       throw errors.dependency(
-        "Your scheme was saved but online payment could not be started. Retry enrolment with the same idempotency key to continue checkout.",
+        "PhonePe didn't open. Your scheme is saved — tap Enrol & pay once more.",
       );
     }
   }
@@ -1104,6 +1116,9 @@ export async function getScheme(req) {
     if (scheme) await assertStaffCanAccessScheme(req, scheme);
   }
   if (!scheme) throw errors.notFound("Scheme");
+  const paymentStatusFilter = req.auth?.type === "CUSTOMER"
+    ? customerPaymentVisibilityStatusFilter()
+    : paymentFinancialHistoryStatusFilter();
   const [customer, ledger, payments] = await Promise.all([
     Customer.findOne({ _id: scheme.customerId, tenantId: scheme.tenantId })
       .select("_id name mobile branchId")
@@ -1114,7 +1129,7 @@ export async function getScheme(req) {
     Payment.find({
       tenantId: scheme.tenantId,
       schemeId: scheme._id,
-      ...paymentFinancialHistoryStatusFilter(),
+      ...paymentStatusFilter,
     })
       .sort({ paidAt: 1 })
       .lean(),
@@ -1240,10 +1255,13 @@ export async function getPassbook(req) {
       ...(scheme.collectionBonus ? { collectionBonus: scheme.collectionBonus } : {}),
     };
   }
+  const passbookPaymentFilter = req.auth?.type === "CUSTOMER"
+    ? customerPaymentVisibilityStatusFilter()
+    : paymentFinancialHistoryStatusFilter();
   const payments = await Payment.find({
     tenantId: scheme.tenantId,
     schemeId: scheme._id,
-    ...paymentFinancialHistoryStatusFilter(),
+    ...passbookPaymentFilter,
   })
     .sort({ paidAt: 1 })
     .lean();
@@ -1642,14 +1660,7 @@ export async function listSchemes(req) {
   else if (req.query.group === "ACTIVE_AND_LOCKED") {
     filters.status = { $in: ACTIVE_AND_LOCKED_STATUSES };
   } else if (req.auth.type === "CUSTOMER" && !req.query.status) {
-    filters.status = {
-      $in: [
-        SchemeStatus.ACTIVE,
-        SchemeStatus.LOCKED,
-        SchemeStatus.DEFAULTED,
-        SchemeStatus.MATURED,
-      ],
-    };
+    filters.status = { $in: [...CUSTOMER_APP_ACTIVE_SCHEME_STATUSES] };
   }
   if (req.query.customerId) filters.customerId = req.query.customerId;
   Object.assign(filters, collectionListFilters(req.query));
@@ -2295,10 +2306,10 @@ export async function payableRange(req, schemeInput, options = {}) {
       );
   }
   const remaining = cycle.capPaise - cycle.paidPaise;
+  // A leftover below the minimum is always payable so the cycle can close.
   const finalRemainder =
     remaining > 0 &&
-    remaining < rules.minimumPaymentPaise &&
-    rules.allowFinalRemainderBelowMinimum;
+    remaining < rules.minimumPaymentPaise;
   const remainingPaise = Math.max(0, remaining);
   let nextCycleAction = null;
   if (remainingPaise <= 0) nextCycleAction = "WAIT_NEXT_CYCLE";
@@ -2314,6 +2325,8 @@ export async function payableRange(req, schemeInput, options = {}) {
     suggestedPaise: remainingPaise,
     paymentIncrementPaise: rules.paymentIncrementPaise ?? 1,
     allowFinalRemainderBelowMinimum: rules.allowFinalRemainderBelowMinimum,
+    finalRemainderBelowMinimum: finalRemainder,
+    phaseMinimumPaymentPaise: rules.minimumPaymentPaise,
     unusedAllowanceCarriesForward: false,
     positionVersion: scheme.positionVersion ?? 0,
     payable: remainingPaise > 0,

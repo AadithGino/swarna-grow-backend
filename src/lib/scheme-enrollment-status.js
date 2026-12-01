@@ -31,6 +31,15 @@ export const ACTIVE_AND_LOCKED_STATUSES = Object.freeze([
   SchemeStatus.LOCKED,
 ]);
 
+/** Customer app home + default GET /app/schemes list (includes unpaid enrolments). */
+export const CUSTOMER_APP_ACTIVE_SCHEME_STATUSES = Object.freeze([
+  SchemeStatus.PENDING_PAYMENT,
+  SchemeStatus.ACTIVE,
+  SchemeStatus.LOCKED,
+  SchemeStatus.DEFAULTED,
+  SchemeStatus.MATURED,
+]);
+
 /**
  * Open enrollments — paying + capped + defaulted (first instalment paid or account in default).
  * Excludes not-started, matured, and completed.

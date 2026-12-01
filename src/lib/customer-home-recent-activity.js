@@ -9,6 +9,7 @@ import {
 } from "../models/index.js";
 import { EcommerceOrderStatus } from "../constants/enums.js";
 import { moneyRef } from "./money.js";
+import { PaymentMode, PaymentStatus } from "../constants/enums.js";
 import {
   isPositiveNetContributionPayment,
   netCollectionStatusFilter,
@@ -137,8 +138,16 @@ async function collectActivityCandidates(auth, { perSource }) {
     },
   };
 
-  const [schemeRows, shopRows, buyRows, sellPayables, sellMetalRows, redeemRows] = await Promise.all([
+  const pendingGatewayQuery = {
+    tenantId,
+    customerId,
+    status: PaymentStatus.PENDING,
+    mode: PaymentMode.ONLINE_GATEWAY,
+  };
+
+  const [schemeRows, pendingGatewayRows, shopRows, buyRows, sellPayables, sellMetalRows, redeemRows] = await Promise.all([
     Payment.find(paymentQuery).sort({ paidAt: -1 }).limit(perSource * 2).lean(),
+    Payment.find(pendingGatewayQuery).sort({ createdAt: -1 }).limit(perSource).lean(),
     EcommerceOrder.find(shopQuery).sort({ paidAt: -1 }).limit(perSource).lean(),
     DigitalMetalBuyOrder.find(buyQuery).sort({ creditedAt: -1, updatedAt: -1 }).limit(perSource).lean(),
     DigitalMetalPayable.find(sellPayableQuery).sort({ settledAt: -1 }).limit(perSource).lean(),
@@ -147,7 +156,12 @@ async function collectActivityCandidates(auth, { perSource }) {
   ]);
 
   const schemePayments = schemeRows.filter(isPositiveNetContributionPayment).slice(0, perSource);
-  const schemeIds = [...new Set(schemePayments.map((row) => row.schemeId))];
+  const schemeIds = [
+    ...new Set([
+      ...schemePayments.map((row) => row.schemeId),
+      ...pendingGatewayRows.map((row) => row.schemeId),
+    ]),
+  ];
   const schemeDocs = schemeIds.length
     ? await Scheme.find({ _id: { $in: schemeIds } })
         .select("_id enrollmentNumber planSnapshot.name planSnapshot.displayName")
@@ -162,6 +176,28 @@ async function collectActivityCandidates(auth, { perSource }) {
   const sellMap = new Map(sellOrders.map((row) => [String(row._id), row]));
 
   const items = [];
+
+  for (const payment of pendingGatewayRows) {
+    const scheme = schemeMap.get(String(payment.schemeId));
+    const net = paymentNetFieldsFromDoc(payment);
+    items.push(
+      activityRow({
+        id: `scheme_pay_pending_${payment._id}`,
+        kind: "SCHEME_PAYMENT",
+        direction: "OUT",
+        title: "Scheme payment processing",
+        subtitle:
+          scheme?.planSnapshot?.displayName
+          ?? scheme?.planSnapshot?.name
+          ?? scheme?.enrollmentNumber
+          ?? "",
+        amountPaise: net.grossAmountPaise,
+        occurredAt: payment.createdAt ?? payment.paidAt,
+        statusLabel: "Confirming with PhonePe",
+        entityId: payment._id,
+      }),
+    );
+  }
 
   for (const payment of schemePayments) {
     const scheme = schemeMap.get(String(payment.schemeId));

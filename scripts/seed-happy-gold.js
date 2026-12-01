@@ -1,5 +1,6 @@
 /**
- * Happy Gold — Gold Jewellery Savings Scheme (11 pay + 1 bonus month), ecommerce off.
+ * Happy Gold — Gold Jewellery Savings Scheme (11 pay + 1 bonus month) plus one
+ * 12-month gold-weight plan (unlimited payments, no bonus). Ecommerce off.
  *
  * Usage: npm run seed:happy-gold
  * Login: tenant HAPPYGOLD · mobile 9847033500 · password 2026
@@ -23,6 +24,7 @@ import { validateCompletePlan } from "../src/lib/plan-merge.js";
 import { today } from "../src/lib/date.js";
 import { Branch, GoldRate, SchemePlan, SubscriptionPlan, Tenant, User } from "../src/models/index.js";
 import { copyTenantIntegrationSecrets } from "./lib/copy-tenant-integration-secrets.js";
+import { buildHappyGoldWeightPlan } from "./lib/happy-gold-weight-plan.js";
 
 const DEMO = {
   tenantCode: "HAPPYGOLD",
@@ -237,7 +239,7 @@ async function main() {
       customerSelfEnrol: true,
       staffAppEnabled: true,
       onlinePayments: true,
-      flexibleScheme: false,
+      flexibleScheme: true,
       passbookImageOnPayment: false,
     },
     subscription: {
@@ -252,7 +254,7 @@ async function main() {
         activeCustomers: 500,
         branches: 3,
         staff: 10,
-        schemePlans: 15,
+        schemePlans: 16,
         whatsappMessages: 2000,
       },
       planFeaturesSnapshot,
@@ -308,14 +310,26 @@ async function main() {
       }),
     );
   }
+  const weightPlan = await SchemePlan.create({
+    _id: createId("plan"),
+    tenantId,
+    ...validateCompletePlan(buildHappyGoldWeightPlan()),
+    createdBy: owner._id,
+    version: 1,
+  });
+  plans.push(weightPlan);
 
   console.log("\n=== Happy Gold demo ready ===\n");
   console.log(`Tenant code:  ${DEMO.tenantCode}`);
   console.log(`Portal login: ${ownerMobile10} / ${DEMO.ownerPassword}`);
   console.log(`Branch:       ${branch.name}, ${DEMO.city}`);
   console.log(`Ecommerce:    off`);
-  console.log(`Scheme plans: ${plans.length} (11 instalments + 1-month maturity tail, grace 5 days)\n`);
+  console.log(`Scheme plans: ${plans.length} (9 cash 11+1 tiers + 1 gold-weight plan)\n`);
   for (const p of plans) {
+    if (p.valueBasis === "GOLD_WEIGHT") {
+      console.log(`  · ${p.code} — ${p.displayName} (unlimited payments, no bonus)`);
+      continue;
+    }
     const rupees = p.amountRules.fixedAmountPaise / 100;
     console.log(`  · ${p.code} — ${formatInr(rupees)}/month → ${formatInr(rupees * 12)} redemption value`);
   }

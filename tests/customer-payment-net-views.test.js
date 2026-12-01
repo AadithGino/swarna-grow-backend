@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import { createId } from "../src/lib/ids.js";
 import { Payment, Scheme } from "../src/models/index.js";
 import {
+  PaymentMode,
   PaymentPattern,
   PaymentStatus,
   SchemeStatus,
   ValueBasis,
 } from "../src/constants/enums.js";
-import { buildHome, listPaymentsForApp } from "../src/services/customer-app.service.js";
+import {
+  buildHome,
+  getSchemeDetailForApp,
+  listPaymentsForApp,
+  listSchemesForApp,
+} from "../src/services/customer-app.service.js";
 import { mapCustomerPaymentListItem } from "../src/lib/customer-scheme-detail-dto.js";
 import { Tenant } from "../src/models/index.js";
 import { resetTestDb, seedCustomer, seedTenantUser, startTestDb, stopTestDb } from "./helpers/db.js";
@@ -164,4 +170,72 @@ test("gold partial refund includes net weight fields on scheme detail payment ro
   assert.equal(row.refundedAmountPaise, 25_000);
   assert.equal(row.goldAccrual.weightMg, 150);
   assert.equal(row.goldAccrual.grossGoldAccrual.weightMg, 200);
+});
+
+test("pending PhonePe payment is visible on customer scheme detail and home", async () => {
+  const { tenant, branch } = await seedTenantUser();
+  const customer = await seedCustomer({ tenantId: tenant._id, branchId: branch._id });
+  const scheme = await seedScheme(tenant, branch, customer._id);
+  const pendingId = createId("payment");
+  await Payment.create({
+    _id: pendingId,
+    tenantId: tenant._id,
+    branchId: branch._id,
+    schemeId: scheme._id,
+    customerId: customer._id,
+    receiptNumber: `PENDING-${pendingId.slice(-6)}`,
+    amountPaise: 50_000,
+    status: PaymentStatus.PENDING,
+    mode: PaymentMode.ONLINE_GATEWAY,
+    source: "CUSTOMER_APP",
+    paidAt: new Date(),
+  });
+
+  const auth = { id: customer._id, tenantId: tenant._id, type: "CUSTOMER" };
+  const detail = await getSchemeDetailForApp({
+    auth,
+    params: { schemeId: scheme._id },
+    query: {},
+  });
+  const pendingRow = detail.payments.find((row) => row.id === pendingId);
+  assert.ok(pendingRow);
+  assert.equal(pendingRow.status, "PENDING");
+  assert.equal(pendingRow.statusLabel, "Confirming payment");
+  assert.equal(pendingRow.receiptNumber, undefined);
+
+  const tenantDoc = await Tenant.findById(tenant._id).lean();
+  const home = await buildHome(auth, tenantDoc, {});
+  assert.ok(home.recentPayments.some((row) => row.id === pendingId && row.status === "PENDING"));
+});
+
+test("PENDING_PAYMENT enrolments appear in customer scheme list and home count", async () => {
+  const { tenant, branch } = await seedTenantUser();
+  const customer = await seedCustomer({ tenantId: tenant._id, branchId: branch._id });
+  await Scheme.create({
+    _id: createId("scheme"),
+    tenantId: tenant._id,
+    branchId: branch._id,
+    customerId: customer._id,
+    planId: createId("plan"),
+    enrollmentNumber: "ENR-AWAIT",
+    planSnapshot: { name: "Awaiting plan", displayName: "Awaiting plan" },
+    valueBasis: ValueBasis.CASH,
+    paymentPattern: PaymentPattern.FLEXIBLE,
+    flexiblePhase: "FLEXIBLE",
+    status: SchemeStatus.PENDING_PAYMENT,
+    startDate: "2026-01-01",
+    maturityDate: "2027-11-30",
+    installments: [],
+  });
+
+  const auth = { id: customer._id, tenantId: tenant._id, type: "CUSTOMER" };
+  const list = await listSchemesForApp({ auth, query: {} });
+  assert.equal(list.data.length, 1);
+  assert.equal(list.data[0].status, SchemeStatus.PENDING_PAYMENT);
+  assert.equal(list.data[0].statusLabel, "Awaiting first payment");
+
+  const tenantDoc = await Tenant.findById(tenant._id).lean();
+  const home = await buildHome(auth, tenantDoc, {});
+  assert.equal(home.summary.activeSchemeCount, 1);
+  assert.equal(home.activeSchemes.length, 1);
 });

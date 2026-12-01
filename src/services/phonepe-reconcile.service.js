@@ -58,6 +58,7 @@ function buildReconcileLeaseToken(workerLabel, paymentId) {
 const BYPASS_EXHAUSTED_RECONCILE_SOURCES = new Set([
   "CUSTOMER_SCHEME_PAY_POLL",
   "CUSTOMER_INTENT_POLL",
+  "CUSTOMER_PAY_START",
   "PUBLIC_PAY_LINK_STATUS",
 ]);
 

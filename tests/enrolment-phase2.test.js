@@ -512,7 +512,7 @@ test("plan capacity frees after enrolment expiry", async () => {
     reference: intentId,
   });
   const { expirePendingEnrolmentIfUnpaid } = await import("../src/lib/pending-enrolment-expiry.js");
-  await expirePendingEnrolmentIfUnpaid({ tenantId: tenant._id, schemeId: enrolled._id });
+  await expirePendingEnrolmentIfUnpaid({ tenantId: tenant._id, schemeId: enrolled._id, graceMs: 0 });
   const occupied = await Scheme.countDocuments({
     tenantId: tenant._id,
     planId: plan._id,
@@ -587,7 +587,7 @@ test("late gateway success after enrolment expiry routes to manual review once",
     reference: intentId,
   });
   const { expirePendingEnrolmentIfUnpaid } = await import("../src/lib/pending-enrolment-expiry.js");
-  await expirePendingEnrolmentIfUnpaid({ tenantId: tenant._id, schemeId: enrolled._id });
+  await expirePendingEnrolmentIfUnpaid({ tenantId: tenant._id, schemeId: enrolled._id, graceMs: 0 });
   assert.equal((await Scheme.findById(enrolled._id).lean()).status, SchemeStatus.ENROLMENT_EXPIRED);
   const intent = await PaymentIntent.findById(intentId).lean();
   assert.equal(intent.status, PaymentIntentStatus.FAILED);

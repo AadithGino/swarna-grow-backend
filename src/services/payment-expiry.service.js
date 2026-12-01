@@ -259,6 +259,9 @@ export async function runPaymentExpiry(now = new Date(), options = {}) {
     runBatch: (cursor) => runLinkExpiryBatch(now, cursor, reconcileRunCache, rowLimit),
   });
 
+  const { expireStalePendingEnrolments } = await import("../lib/pending-enrolment-expiry.js");
+  const enrolmentSweep = await expireStalePendingEnrolments({ now, limit: rowLimit ?? batchSize() });
+
   const intentsProcessed = intentRotation.processed;
   const linksProcessed = linkRotation.processed;
   const intentsExpired = intentRotation.expired ?? 0;
@@ -287,6 +290,7 @@ export async function runPaymentExpiry(now = new Date(), options = {}) {
     intentsDeferred,
     linksDeferred,
     remainingBacklog,
+    pendingEnrolmentsExpired: enrolmentSweep.expired,
     continuationScheduled: (intentRotation.continuationScheduled ? 1 : 0)
       + (linkRotation.continuationScheduled ? 1 : 0),
     intentRotation,

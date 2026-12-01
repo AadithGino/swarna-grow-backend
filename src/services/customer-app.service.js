@@ -33,8 +33,15 @@ import {
 } from "../lib/customer-app-dto.js";
 import { moneyRef, weightRef, rateRef } from "../lib/money.js";
 import { monthKey, today } from "../lib/date.js";
-import { SchemeStatus, RedemptionStatus, ValueBasis } from "../constants/enums.js";
-import { payableRangeWithReservations } from "./payment.service.js";
+import { CUSTOMER_APP_ACTIVE_SCHEME_STATUSES } from "../lib/scheme-enrollment-status.js";
+import {
+  PaymentMode,
+  PaymentStatus,
+  SchemeStatus,
+  RedemptionStatus,
+  ValueBasis,
+} from "../constants/enums.js";
+import { payableRangeWithReservations, settleOpenSchemeGatewayCheckouts } from "./payment.service.js";
 import * as schemes from "./scheme.service.js";
 import {
   mapCustomerPaymentListItem,
@@ -173,7 +180,7 @@ export async function buildHome(auth, tenant, query = {}) {
     Scheme.find({
       tenantId: auth.tenantId,
       customerId: auth.id,
-      status: { $in: ["PENDING_PAYMENT", "ACTIVE", "LOCKED", "DEFAULTED", "MATURED"] },
+      status: { $in: [...CUSTOMER_APP_ACTIVE_SCHEME_STATUSES] },
     }).lean(),
     Scheme.find({
       tenantId: auth.tenantId,
@@ -368,39 +375,61 @@ export async function mapActiveSchemeCardsForCustomer(tenantId, customerId, pass
   });
 }
 
+function mapHomeRecentPaymentRow(payment, schemeMap) {
+  const scheme = schemeMap.get(String(payment.schemeId));
+  const net = paymentNetFieldsFromDoc(payment);
+  const status = payment.status ?? PaymentStatus.SUCCESS;
+  const displayPaise = status === PaymentStatus.PENDING ? net.grossAmountPaise : net.netAmountPaise;
+  return {
+    id: payment._id,
+    amount: moneyRef(displayPaise),
+    grossAmount: moneyRef(net.grossAmountPaise),
+    refundedAmount: moneyRef(net.refundedAmountPaise),
+    netAmount: moneyRef(net.netAmountPaise),
+    status,
+    statusLabel: status === PaymentStatus.PENDING ? "Confirming payment" : undefined,
+    paidAt: payment.paidAt ?? payment.createdAt,
+    createdAt: payment.createdAt ?? payment.paidAt,
+    receiptNumber: payment.receiptNumber ?? undefined,
+    schemeId: payment.schemeId,
+    schemeNumber: scheme?.enrollmentNumber ?? "",
+    schemeName: scheme?.planSnapshot?.displayName ?? scheme?.planSnapshot?.name ?? "",
+  };
+}
+
 async function recentPaymentsForHome(auth, limit = 8) {
-  const rows = await Payment.find({
-    tenantId: auth.tenantId,
-    customerId: auth.id,
-    ...netCollectionStatusFilter(),
-  })
-    .sort({ paidAt: -1 })
-    .limit(limit * 2)
-    .lean();
-  const contributing = rows.filter(isPositiveNetContributionPayment).slice(0, limit);
-  if (!contributing.length) return [];
-  const schemeIds = [...new Set(contributing.map((row) => row.schemeId))];
+  const [settledRows, pendingRows] = await Promise.all([
+    Payment.find({
+      tenantId: auth.tenantId,
+      customerId: auth.id,
+      ...netCollectionStatusFilter(),
+    })
+      .sort({ paidAt: -1 })
+      .limit(limit * 2)
+      .lean(),
+    Payment.find({
+      tenantId: auth.tenantId,
+      customerId: auth.id,
+      status: PaymentStatus.PENDING,
+      mode: PaymentMode.ONLINE_GATEWAY,
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean(),
+  ]);
+  const contributing = settledRows.filter(isPositiveNetContributionPayment);
+  const merged = [...pendingRows, ...contributing].sort((a, b) => {
+    const ta = new Date(a.paidAt ?? a.createdAt).getTime();
+    const tb = new Date(b.paidAt ?? b.createdAt).getTime();
+    return tb - ta;
+  }).slice(0, limit);
+  if (!merged.length) return [];
+  const schemeIds = [...new Set(merged.map((row) => row.schemeId))];
   const schemeDocs = await Scheme.find({ _id: { $in: schemeIds } })
     .select("_id enrollmentNumber planSnapshot.name planSnapshot.displayName")
     .lean();
   const schemeMap = new Map(schemeDocs.map((row) => [String(row._id), row]));
-  return contributing.map((payment) => {
-    const scheme = schemeMap.get(String(payment.schemeId));
-    const net = paymentNetFieldsFromDoc(payment);
-    return {
-      id: payment._id,
-      amount: moneyRef(net.netAmountPaise),
-      grossAmount: moneyRef(net.grossAmountPaise),
-      refundedAmount: moneyRef(net.refundedAmountPaise),
-      netAmount: moneyRef(net.netAmountPaise),
-      status: payment.status,
-      paidAt: payment.paidAt ?? payment.createdAt,
-      receiptNumber: payment.receiptNumber ?? undefined,
-      schemeId: payment.schemeId,
-      schemeNumber: scheme?.enrollmentNumber ?? "",
-      schemeName: scheme?.planSnapshot?.displayName ?? scheme?.planSnapshot?.name ?? "",
-    };
-  });
+  return merged.map((payment) => mapHomeRecentPaymentRow(payment, schemeMap));
 }
 
 async function contributionTrend(auth, months) {
@@ -464,6 +493,7 @@ async function paymentBlockForScheme(scheme) {
 }
 
 export async function getSchemeDetailForApp(req) {
+  await settleOpenSchemeGatewayCheckouts(req.auth.tenantId, req.params.schemeId);
   const raw = await schemes.getScheme(req);
   let payableRange;
   if (["PENDING_PAYMENT", "ACTIVE", "LOCKED", "DEFAULTED"].includes(raw.status)) {
@@ -493,6 +523,7 @@ export async function getSchemeDetailForApp(req) {
 }
 
 export async function payableRangeForApp(req) {
+  await settleOpenSchemeGatewayCheckouts(req.auth.tenantId, req.params.schemeId);
   const quote = await payableRangeWithReservations(req, undefined, { applyPhonePeCheckoutLimit: true });
   const scheme = await Scheme.findOne({
     _id: req.params.schemeId,

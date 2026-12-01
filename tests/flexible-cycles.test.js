@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { payableRange } from "../src/services/scheme.service.js";
 import { monthKey } from "../src/lib/date.js";
+import { assertNoStrandedCappedRemainder } from "../src/services/payment.service.js";
 
 const req = (targetCycle, body = {}) => ({ query: { targetCycle }, body, auth: { tenantId: "tnt_1", type: "CUSTOMER", id: "cus_1" } });
 const currentCycle = monthKey();
@@ -61,6 +62,32 @@ test("final remainder below minimum is allowed when configured", async () => {
   assert.equal(quote.maxPayablePaise, 60000);
   assert.equal(quote.minPayablePaise, 60000);
   assert.equal(quote.allowFinalRemainderBelowMinimum, true);
+});
+
+test("leftover below minimum stays payable when the plan disallows small remainders", async () => {
+  const quote = await payableRange(
+    req(currentCycle),
+    cappedScheme({ paidPaise: 230000, capPaise: 250000, rules: { allowFinalRemainderBelowMinimum: false } }),
+  );
+  assert.equal(quote.payable, true);
+  assert.equal(quote.maxPayablePaise, 20000);
+  assert.equal(quote.minPayablePaise, 20000);
+  assert.equal(quote.finalRemainderBelowMinimum, true);
+});
+
+test("new capped payment cannot leave a remainder below minimum when the plan disallows it", async () => {
+  const quote = await payableRange(
+    req(currentCycle),
+    cappedScheme({ paidPaise: 0, capPaise: 250000, rules: { allowFinalRemainderBelowMinimum: false } }),
+  );
+  assert.throws(
+    () => assertNoStrandedCappedRemainder(quote, 200000),
+    (error) => error.code === "AMOUNT_LEAVES_SMALL_REMAINDER",
+  );
+  assert.doesNotThrow(() => assertNoStrandedCappedRemainder(quote, 150000));
+  assert.doesNotThrow(() => assertNoStrandedCappedRemainder(quote, 250000));
+  const allowed = await payableRange(req(currentCycle), cappedScheme({ paidPaise: 0, capPaise: 250000 }));
+  assert.doesNotThrow(() => assertNoStrandedCappedRemainder(allowed, 200000));
 });
 
 test("expired cycle capacity is not payable later", async () => {

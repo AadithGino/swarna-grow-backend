@@ -1,4 +1,4 @@
-import { PaymentStatus } from "../constants/enums.js";
+import { PaymentMode, PaymentStatus } from "../constants/enums.js";
 
 /** Settled payment statuses that contribute net collections (after refunds). */
 export const NET_COLLECTION_PAYMENT_STATUSES = [
@@ -15,6 +15,27 @@ export function paymentFinancialHistoryStatusFilter() {
   return {
     status: { $in: [...NET_COLLECTION_PAYMENT_STATUSES, PaymentStatus.REVERSED] },
   };
+}
+
+/** Customer app passbook / scheme detail: show in-flight and failed gateway attempts without crediting totals. */
+export function customerPaymentVisibilityStatusFilter() {
+  return {
+    status: {
+      $in: [
+        ...NET_COLLECTION_PAYMENT_STATUSES,
+        PaymentStatus.REVERSED,
+        PaymentStatus.PENDING,
+        PaymentStatus.FAILED,
+      ],
+    },
+  };
+}
+
+export function isCustomerVisibleGatewayPayment(payment) {
+  return (
+    payment?.status === PaymentStatus.PENDING
+    && String(payment?.mode ?? "") === PaymentMode.ONLINE_GATEWAY
+  );
 }
 
 /** Mongo aggregation expression: max(0, amountPaise - refundedAmountPaise). */

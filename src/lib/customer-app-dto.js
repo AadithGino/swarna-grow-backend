@@ -315,7 +315,7 @@ export function enrichPayableRange(quote, scheme) {
     maxReason:
       quote.maxReason ??
       (remainingPaise === 0 ? "CYCLE_CAP_REACHED" : quote.payable === false ? "NOTHING_DUE" : null),
-    finalRemainderException: Boolean(quote.allowFinalRemainderBelowMinimum),
+    finalRemainderException: Boolean(quote.allowFinalRemainderBelowMinimum || quote.finalRemainderBelowMinimum),
     helperText: helperBits.join(" "),
     quickAmounts,
     nextCycleAction: quote.nextCycleAction ?? null,
@@ -350,7 +350,11 @@ function buildQuickAmounts(quote) {
   if (max <= 0) return [];
   const candidates = [min, max];
   if (max > min) candidates.push(Math.round((min + max) / 2));
-  return [...new Set(candidates.filter((n) => n > 0))].map((n) => moneyRef(n));
+  const minimum = quote.phase === "CAPPED" && !quote.allowFinalRemainderBelowMinimum
+    ? quote.phaseMinimumPaymentPaise ?? 0
+    : 0;
+  const leavesSmallRemainder = (n) => max - n > 0 && max - n < minimum;
+  return [...new Set(candidates.filter((n) => n > 0 && !leavesSmallRemainder(n)))].map((n) => moneyRef(n));
 }
 
 export function publicPayPageDto({ link, tenant, customer, scheme, canPay, message }) {

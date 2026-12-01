@@ -120,6 +120,29 @@ test("free window progress — start day shows 0% and no completed months", () =
   });
   assert.equal(card.displayMode, "FLEXIBLE_FREE_WINDOW");
   assert.equal(card.progressPercent, 0);
+  assert.equal(card.canPay, true);
+});
+
+test("free window awaiting first payment can still contribute", () => {
+  const scheme = {
+    _id: "sch_wait",
+    enrollmentNumber: "ENR-0000001",
+    planSnapshot: {
+      name: "Flex plan",
+      flexibleRules: { flexiblePhaseCycles: 6 },
+    },
+    paymentPattern: "FLEXIBLE",
+    flexiblePhase: "FLEXIBLE",
+    status: "PENDING_PAYMENT",
+    startDate: today(),
+    totals: { amountPaidPaise: 0 },
+    actions: { canRecordPayment: true, canRedeem: false },
+  };
+  const card = mapHomeSchemeCard(scheme);
+  assert.equal(card.canPay, true);
+  assert.equal(card.nextActionLabel, "Contribute any time");
+  const dto = mapCustomerSchemeDetail(scheme);
+  assert.equal(dto.payButton.enabled, true);
 });
 
 test("scheme detail DTO — FLEXIBLE free window", () => {
