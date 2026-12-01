@@ -12,7 +12,7 @@ import {
 import { isKycMandatoryForEnrolment } from "./kyc-policy.js";
 import { isOneActiveSchemePerCustomerEnforced } from "./tenant-enrolment-policy.js";
 import { resolveIncludedBenefitPaise } from "./redemption-benefit-accounting.js";
-import { phonePeSdkWebGatewayUrl } from "./phonepe-gateway-url.js";
+import { normalizePhonePeEnvironment, phonePeSdkWebGatewayUrl } from "./phonepe-gateway-url.js";
 import { env } from "../config/env.js";
 
 export function withId(doc) {
@@ -442,9 +442,10 @@ export function paymentLinkDto(link, token) {
 export function paymentLinkSdkCheckoutDto(linkRow, linkToken, extras = {}) {
   const linkId = linkRow._id ?? linkRow.id ?? linkRow.paymentLinkId;
   const sdkToken = extras.sdkToken ?? extras.token ?? null;
+  const phonePeEnvironment = normalizePhonePeEnvironment(extras.phonePeEnvironment);
   const gatewayUrl =
     extras.gatewayUrl
-    ?? (sdkToken ? phonePeSdkWebGatewayUrl(sdkToken, env.PHONEPE_ENV) : null)
+    ?? (sdkToken ? phonePeSdkWebGatewayUrl(sdkToken, phonePeEnvironment) : null)
     ?? (linkRow.url ?? (linkToken ? `/pay/${linkToken}` : undefined));
   return {
     checkoutKind: "SDK_ORDER",
@@ -465,6 +466,7 @@ export function paymentLinkSdkCheckoutDto(linkRow, linkToken, extras = {}) {
     linkToken: linkToken ?? undefined,
     gatewayUrl,
     paymentUrl: gatewayUrl,
+    phonePeEnvironment,
   };
 }
 
@@ -472,13 +474,15 @@ export function paymentIntentAppDto(intent, extras = {}) {
   const positionVersion = intent.positionVersion ?? extras.positionVersion ?? 0;
   const sdkToken = extras.token ?? extras.sdkToken ?? null;
   const hostedUrl = extras.redirectUrl ?? extras.paymentUrl ?? null;
+  const phonePeEnvironment = normalizePhonePeEnvironment(extras.phonePeEnvironment);
   const sdkGatewayUrl =
-    extras.gatewayUrl ?? (sdkToken ? phonePeSdkWebGatewayUrl(sdkToken, env.PHONEPE_ENV) : null);
+    extras.gatewayUrl ?? (sdkToken ? phonePeSdkWebGatewayUrl(sdkToken, phonePeEnvironment) : null);
   const checkoutKind = hostedUrl ? "HOSTED_REDIRECT" : sdkToken ? "SDK_ORDER" : null;
   const paymentUrl = hostedUrl ?? sdkGatewayUrl;
   return {
     checkoutKind,
     provider: checkoutKind ? "PHONEPE" : null,
+    phonePeEnvironment: checkoutKind ? phonePeEnvironment : null,
     id: intent._id,
     intentId: intent._id,
     schemeId: intent.schemeId,

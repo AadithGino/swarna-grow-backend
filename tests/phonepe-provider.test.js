@@ -293,3 +293,13 @@ test("phonePeSdkWebGatewayUrl uses production Mercury for live tokens", () => {
   const url = phonePeSdkWebGatewayUrl("abc123", "PRODUCTION");
   assert.equal(url, "https://mercury.phonepe.com/transact/pg?token=abc123");
 });
+
+test("paymentIntentAppDto uses tenant PhonePe environment not platform env", async () => {
+  const { paymentIntentAppDto } = await import("../src/lib/customer-app-dto.js");
+  const row = paymentIntentAppDto(
+    { _id: "pin_test", schemeId: "sch_test", amountPaise: 10000, status: "PENDING" },
+    { token: "tok", phonePeEnvironment: "SANDBOX" },
+  );
+  assert.match(row.gatewayUrl, /mercury-uat\.phonepe\.com/);
+  assert.equal(row.phonePeEnvironment, "SANDBOX");
+});

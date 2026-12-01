@@ -143,6 +143,7 @@ export const fixedSchemePay = async (req, res) => {
     });
     const hostedUrl = initiated.redirectUrl ?? initiated.paymentUrl ?? null;
     const sdkToken = initiated.token ?? null;
+    const sdkGatewayUrl = initiated.gatewayUrl ?? null;
     const checkoutKind = hostedUrl ? "HOSTED_REDIRECT" : sdkToken ? "SDK_ORDER" : base.checkoutKind;
     return sendSuccess(
       res,
@@ -150,8 +151,9 @@ export const fixedSchemePay = async (req, res) => {
         ...base,
         checkoutKind,
         provider: checkoutKind ? "PHONEPE" : base.provider,
-        paymentUrl: hostedUrl ?? undefined,
-        gatewayUrl: hostedUrl ?? base.gatewayUrl,
+        paymentUrl: hostedUrl ?? sdkGatewayUrl ?? undefined,
+        gatewayUrl: hostedUrl ?? sdkGatewayUrl ?? base.gatewayUrl,
+        phonePeEnvironment: initiated.phonePeEnvironment ?? undefined,
         token: sdkToken ?? undefined,
         sdkToken: sdkToken ?? undefined,
         paymentId: initiated.paymentId ?? base.transactionId,
@@ -171,6 +173,8 @@ export const createIntent = async (req, res) => {
     paymentIntentAppDto(created, {
       redirectUrl: created.redirectUrl,
       token: created.token,
+      gatewayUrl: created.gatewayUrl,
+      phonePeEnvironment: created.phonePeEnvironment,
       paymentId: created.paymentId,
       providerOrderId: created.providerOrderId,
     }),
@@ -192,6 +196,8 @@ export const createSdkOrder = async (req, res) => {
       res,
       paymentIntentAppDto(created, {
         token: created.token,
+        gatewayUrl: created.gatewayUrl,
+        phonePeEnvironment: created.phonePeEnvironment,
         merchantOrderId: created.merchantOrderId,
         paymentId: created.paymentId,
         providerOrderId: created.providerOrderId,
@@ -217,6 +223,8 @@ export const createSdkOrder = async (req, res) => {
         created.linkToken,
         {
           sdkToken: created.sdkToken,
+          gatewayUrl: created.gatewayUrl,
+          phonePeEnvironment: created.phonePeEnvironment,
           merchantOrderId: created.merchantOrderId,
           providerOrderId: created.providerOrderId,
           paymentId: created.paymentId,

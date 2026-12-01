@@ -1864,6 +1864,8 @@ export async function initiateProviderForReservedIntent(req, reserved) {
     providerOrderId: provider.providerOrderId,
     redirectUrl: provider.checkoutRedirectUrl ?? provider.redirectUrl ?? null,
     token: provider.token ?? null,
+    gatewayUrl: provider.gatewayUrl ?? null,
+    phonePeEnvironment: credentials.environment ?? null,
   };
 }
 export async function getPublicLink(token, markOpened = true) {
@@ -2073,11 +2075,12 @@ export async function initiatePublicPayment(req) {
   }
   link = claimed;
   try {
+    const credentials = await gatewayCredentials(link.tenantId);
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: link._id,
       amountPaise: link.amountPaise,
       redirectUrl: req.body.redirectUrl,
-      credentials: await gatewayCredentials(link.tenantId),
+      credentials,
       tenantId: link.tenantId,
       clientPlatform: readClientPlatform(req.headers),
       checkoutChannel: readCheckoutChannel(req.headers),
@@ -2138,6 +2141,7 @@ export async function initiatePublicPayment(req) {
       paymentLinkId: link._id,
       paymentIntentId: link.paymentIntentId,
       paymentId: pending._id,
+      phonePeEnvironment: credentials?.environment ?? null,
       ...provider,
     };
   } catch (error) {
@@ -2255,11 +2259,12 @@ export async function createSdkPaymentIntent(req) {
       .lean();
     assertCustomerPaymentsEnabled(tenant);
     assertRedirectUrlAllowed(req.body.redirectUrl, tenant);
+    const credentials = await gatewayCredentials(reserved.tenantId);
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: reserved.intent._id,
       amountPaise: reserved.intent.amountPaise,
       redirectUrl: req.body.redirectUrl,
-      credentials: await gatewayCredentials(reserved.tenantId),
+      credentials,
       tenantId: reserved.tenantId,
       checkoutChannel: "sdk",
     });
@@ -2290,6 +2295,8 @@ export async function createSdkPaymentIntent(req) {
       providerOrderId: provider.providerOrderId,
       merchantOrderId: reserved.intent._id,
       token: provider.token,
+      gatewayUrl: provider.gatewayUrl ?? null,
+      phonePeEnvironment: credentials?.environment ?? null,
       status: provider.status,
     };
   } catch (error) {
@@ -2372,11 +2379,12 @@ export async function createFixedSdkPayment(req) {
     );
   }
   try {
+    const credentials = await gatewayCredentials(claimed.tenantId);
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: claimed._id,
       amountPaise: claimed.amountPaise,
       redirectUrl: req.body.redirectUrl,
-      credentials: await gatewayCredentials(claimed.tenantId),
+      credentials,
       tenantId: claimed.tenantId,
       checkoutChannel: "sdk",
     });
@@ -2433,6 +2441,8 @@ export async function createFixedSdkPayment(req) {
       expiresAt: claimed.expiresAt,
       paymentId: pending._id,
       sdkToken: provider.token,
+      gatewayUrl: provider.gatewayUrl ?? null,
+      phonePeEnvironment: credentials?.environment ?? null,
       merchantOrderId: claimed._id,
       providerOrderId: provider.providerOrderId,
     };

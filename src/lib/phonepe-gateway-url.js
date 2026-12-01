@@ -1,7 +1,7 @@
 import { env } from "../config/env.js";
 
-function normalizePhonePeEnvironment(value) {
-  const raw = String(value ?? env.PHONEPE_ENV ?? "PRODUCTION").trim().toUpperCase();
+export function normalizePhonePeEnvironment(value) {
+  const raw = String(value ?? env.PHONEPE_ENV ?? "SANDBOX").trim().toUpperCase();
   if (raw === "SANDBOX" || raw === "UAT" || raw === "PREPROD" || raw === "TEST") return "SANDBOX";
   return "PRODUCTION";
 }
