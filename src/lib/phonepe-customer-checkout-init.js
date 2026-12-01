@@ -99,7 +99,8 @@ export async function initiatePhonePeCustomerCheckout({
       phonePeCheckoutChannel,
     };
   } catch (error) {
-    if (!sandboxSdk) throw error;
+    // Browser clients send `hosted`; never fall back to SDK (mercury token page breaks on the web).
+    if (!sandboxSdk || checkoutChannel === "hosted") throw error;
     const provider = await phonePeProvider.createSdkOrder({
       merchantOrderId: merchantRef,
       amountPaise,

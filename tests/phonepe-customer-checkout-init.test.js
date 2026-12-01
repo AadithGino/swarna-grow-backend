@@ -73,6 +73,37 @@ test("checkoutChannel hosted forces createPayment even with android platform", a
   }
 });
 
+test("sandbox hosted checkout does not fall back to SDK when createPayment fails", async () => {
+  const originalSdk = phonePeProvider.createSdkOrder.bind(phonePeProvider);
+  const originalPay = phonePeProvider.createPayment.bind(phonePeProvider);
+  let sdkCalls = 0;
+  phonePeProvider.createSdkOrder = async () => {
+    sdkCalls += 1;
+    return { providerOrderId: "sdk1", token: "tok" };
+  };
+  phonePeProvider.createPayment = async () => {
+    throw new Error("PhonePe hosted unavailable");
+  };
+  try {
+    await assert.rejects(
+      () => initiatePhonePeCustomerCheckout({
+        merchantOrderId: "ord_hosted_fail",
+        amountPaise: 100,
+        redirectUrl: "https://example.com/return",
+        credentials: { environment: "SANDBOX" },
+        tenantId: "ten_test",
+        clientPlatform: "",
+        checkoutChannel: "hosted",
+      }),
+      (err) => err.message === "PhonePe hosted unavailable",
+    );
+    assert.equal(sdkCalls, 0);
+  } finally {
+    phonePeProvider.createSdkOrder = originalSdk;
+    phonePeProvider.createPayment = originalPay;
+  }
+});
+
 test("initiatePhonePeCustomerCheckout uses createSdkOrder for mobile platform", async () => {
   const originalSdk = phonePeProvider.createSdkOrder.bind(phonePeProvider);
   const originalPay = phonePeProvider.createPayment.bind(phonePeProvider);
