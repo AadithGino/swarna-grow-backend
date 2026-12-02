@@ -43,13 +43,21 @@ export async function loadPublishedBannersForSurface(tenantId, surface) {
     .lean();
 }
 
+/** Home promos show for ecommerce tenants or scheme-only customer apps. */
+export function isCustomerHomeBannerSurfaceEnabled(tenant) {
+  if (isPlanFeatureEnabled(tenant, ECOMMERCE_PLAN_FEATURE)) return true;
+  return tenant?.operations?.schemesEnabled !== false;
+}
+
 export function surfaceEligibleForRefresh(tenant, surface) {
   const planEntitled = isPlanFeatureEnabled(tenant, ECOMMERCE_PLAN_FEATURE);
-  if (surface === EcommerceBannerPlacement.HOME) return planEntitled;
+  if (surface === EcommerceBannerPlacement.HOME) {
+    return isCustomerHomeBannerSurfaceEnabled(tenant);
+  }
   if (surface === EcommerceBannerPlacement.SHOP) {
     return planEntitled && isEcommerceOperational(tenant);
   }
   return placementIncludes(surface, EcommerceBannerPlacement.HOME)
-    ? planEntitled
+    ? isCustomerHomeBannerSurfaceEnabled(tenant)
     : isEcommerceOperational(tenant);
 }

@@ -174,6 +174,56 @@ test("banner CRUD, publish requires image, cross-tenant isolation", async () => 
   );
 });
 
+test("home banners visible for scheme-only tenant without ecommerce plan", async () => {
+  const { tenant, user } = await seedTenantUser({ tenantCode: "BNR3S" });
+  const customer = await seedCustomer({ tenantId: tenant._id });
+  await Tenant.updateOne(
+    { _id: tenant._id },
+    {
+      $set: {
+        "operations.ecommerceEnabled": false,
+        "operations.schemesEnabled": true,
+        "subscription.planFeaturesSnapshot.ecommerce": false,
+      },
+    },
+  );
+  const tenantSchemesOnly = await Tenant.findById(tenant._id);
+  const uploadHome = await seedPngUpload({
+    tenantId: tenant._id,
+    ownerId: user._id,
+    purpose: UploadPurpose.ECOMMERCE_BANNER_IMAGE,
+  });
+  const draft = await banners.createBanner(
+    adminReq(tenantSchemesOnly, user, {
+      body: {
+        title: "Savings plans",
+        placement: EcommerceBannerPlacement.HOME,
+        destinationType: EcommerceBannerDestination.SCHEMES,
+        imageUploadId: uploadHome,
+      },
+    }),
+  );
+  await banners.publishBanner(
+    adminReq(tenantSchemesOnly, user, {
+      params: { bannerId: draft.id },
+      body: { expectedVersion: draft.version },
+    }),
+  );
+  const home = await banners.shopHomeBanners({
+    auth: { tenantId: tenant._id, id: customer._id, type: UserType.CUSTOMER },
+    tenant: {
+      ...tenantSchemesOnly.toObject(),
+      subscription: {
+        ...tenantSchemesOnly.subscription,
+        planFeaturesSnapshot: { ecommerce: false },
+      },
+      operations: { ...tenantSchemesOnly.operations, ecommerceEnabled: false, schemesEnabled: true },
+    },
+  });
+  assert.equal(home.items.length, 1);
+  assert.equal(home.items[0].destination?.type, "SCHEMES");
+});
+
 test("home banners visible when store switch off; shop banners require operational store", async () => {
   const { tenant, user } = await seedTenantUser({ tenantCode: "BNR3" });
   const customer = await seedCustomer({ tenantId: tenant._id });

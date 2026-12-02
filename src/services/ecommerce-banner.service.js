@@ -514,10 +514,6 @@ async function listVisibleBannersForSurface(req, surface) {
 }
 
 export async function shopHomeBanners(req) {
-  if (!isPlanFeatureEnabled(req.tenant, ECOMMERCE_PLAN_FEATURE)) {
-    const now = new Date();
-    return { items: [], meta: customerBannerListMeta([], now) };
-  }
   return listVisibleBannersForSurface(req, EcommerceBannerPlacement.HOME);
 }
 

@@ -7,6 +7,7 @@ import {
 import { EcommerceBanner } from "../models/index.js";
 import { ECOMMERCE_PLAN_FEATURE } from "./ecommerce-access.js";
 import { isPlanFeatureEnabled } from "./feature-entitlements.js";
+import { isCustomerHomeBannerSurfaceEnabled } from "./ecommerce-banner-customer-meta.js";
 import { customerHasEcommerceOrderHistory } from "./ecommerce-tenant-history.js";
 import {
   destinationRequiresOperationalStore,
@@ -28,7 +29,8 @@ export async function isCustomerVisibleBannerUpload(upload, tenant, customerId) 
   const storeActive = tenant?.operations?.ecommerceEnabled === true && planEntitled;
 
   const homeEligible =
-    planEntitled && placementIncludes(row.placement, EcommerceBannerPlacement.HOME);
+    isCustomerHomeBannerSurfaceEnabled(tenant)
+    && placementIncludes(row.placement, EcommerceBannerPlacement.HOME);
   const shopEligible =
     storeActive && placementIncludes(row.placement, EcommerceBannerPlacement.SHOP);
 
