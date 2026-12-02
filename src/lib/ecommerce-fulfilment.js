@@ -20,15 +20,18 @@ export function normalizePincodes(list = []) {
   return out;
 }
 
+/** True when checkout tax config says delivery covers every 6-digit pincode. */
+export function deliveryServesAllPincodes(settings) {
+  return settings?.deliveryAllPincodes === true
+    || settings?.checkoutTaxConfig?.deliveryAllPincodes === true;
+}
+
 export function deriveDeliveryConfigured(settings) {
-  const pincodes = normalizePincodes(settings?.serviceablePincodes ?? []);
   const charge = settings?.deliveryChargePaise;
-  return (
-    pincodes.length > 0
-    && charge != null
-    && Number.isInteger(charge)
-    && charge >= 0
-  );
+  const chargeOk = charge != null && Number.isInteger(charge) && charge >= 0;
+  if (!chargeOk) return false;
+  if (deliveryServesAllPincodes(settings)) return true;
+  return normalizePincodes(settings?.serviceablePincodes ?? []).length > 0;
 }
 
 export function mapFulfilmentSettings(row) {
@@ -40,6 +43,7 @@ export function mapFulfilmentSettings(row) {
     pickupBranchIds: row?.pickupBranchIds ?? [],
     deliveryEnabled,
     deliveryConfigured,
+    deliveryAllPincodes: deliveryServesAllPincodes(row),
     deliveryChargePaise: row?.deliveryChargePaise ?? null,
     serviceablePincodes: normalizePincodes(row?.serviceablePincodes ?? []),
     maxCartLines: row?.maxCartLines ?? 50,
@@ -74,9 +78,11 @@ export function assertFulfilmentSelection(settings, { mode, pickupBranchId, pinc
     if (!PINCODE_RE.test(pin)) {
       throw new AppError("VALIDATION_FAILED", "A valid 6-digit pincode is required.", 422);
     }
-    const serviceable = new Set(settings.serviceablePincodes ?? []);
-    if (!serviceable.has(pin)) {
-      throw new AppError("FULFILMENT_UNAVAILABLE", "Delivery is not serviceable for this pincode.", 422);
+    if (!deliveryServesAllPincodes(settings)) {
+      const serviceable = new Set(settings.serviceablePincodes ?? []);
+      if (!serviceable.has(pin)) {
+        throw new AppError("FULFILMENT_UNAVAILABLE", "Delivery is not serviceable for this pincode.", 422);
+      }
     }
     return { fulfilmentChargePaise: settings.deliveryChargePaise ?? 0 };
   }
@@ -102,6 +108,7 @@ export function customerFulfilmentOptions(settings, branches = []) {
     delivery: mapped.deliveryEnabled
       ? {
           enabled: true,
+          allPincodes: mapped.deliveryAllPincodes === true,
           serviceablePincodes: mapped.serviceablePincodes,
           deliveryChargePaise: mapped.deliveryChargePaise,
           supportedDestinationStates:
@@ -111,6 +118,7 @@ export function customerFulfilmentOptions(settings, branches = []) {
         }
       : {
           enabled: false,
+          allPincodes: false,
           serviceablePincodes: [],
           deliveryChargePaise: null,
           supportedDestinationStates: [],

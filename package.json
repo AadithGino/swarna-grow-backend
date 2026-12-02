@@ -59,6 +59,7 @@
     "patch:kairali-adivad-flex-gold": "node --env-file=.env scripts/patch-kairali-adivad-flex-gold.js",
     "patch:kairali-adivad-collect-now-cycles": "node --env-file=.env scripts/patch-kairali-adivad-collect-now-cycles.js",
     "seed:wavoo-jewellers": "node --env-file=.env scripts/seed-wavoo-jewellers.js",
+    "seed:spring-gold": "node --env-file=.env scripts/seed-spring-gold.js",
     "import:wavoo-ecommerce": "node --env-file=.env scripts/import-wavoo-ecommerce.js",
     "template:ecommerce-products": "node scripts/generate-ecommerce-product-intake-template.js",
     "template:scheme-migration": "node scripts/generate-scheme-migration-intake-template.js",

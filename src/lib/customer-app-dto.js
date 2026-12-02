@@ -97,6 +97,7 @@ export function otpRequestDto(payload) {
     resendAvailableInSeconds: payload.resendAvailableInSeconds ?? 30,
     attemptsAllowed: payload.attemptsAllowed ?? 5,
     isRegistered: Boolean(payload.isRegistered),
+    purpose: payload.purpose === "SIGNUP" || payload.purpose === "LOGIN" ? payload.purpose : undefined,
     expiresInSeconds: payload.expiresInSeconds,
     otpLength: payload.otpLength != null ? Number(payload.otpLength) : undefined,
     authCountryCode: payload.authCountryCode != null ? String(payload.authCountryCode) : undefined,

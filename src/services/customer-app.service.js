@@ -255,9 +255,11 @@ export async function buildHome(auth, tenant, query = {}) {
     greeting: {
       text: greetingText,
       subtext:
-        activeSchemes.length === 0
-          ? "Start a scheme to begin saving."
-          : `${activeSchemes.length} active scheme${activeSchemes.length === 1 ? "" : "s"}.`,
+        tenant?.operations?.schemesEnabled === false
+          ? null
+          : activeSchemes.length === 0
+            ? "Start a scheme to begin saving."
+            : `${activeSchemes.length} active scheme${activeSchemes.length === 1 ? "" : "s"}.`,
     },
     hasGoldAccumulationScheme,
     summary: {

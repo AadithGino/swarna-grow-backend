@@ -182,11 +182,15 @@ export async function requestOtp(body, request) {
   }
   const mobile = canonicalMobile(body.mobile);
   const isRegistered = Boolean(await findCustomerByTenantMobile(tenant._id, mobile));
+  let purpose = body.purpose;
   if (body.purpose === "LOGIN" && !isRegistered) {
-    throw new AppError("CUSTOMER_NOT_REGISTERED", "No account found for this mobile. Sign up to continue.", 404);
+    if (tenant.operations?.customerSelfRegistrationEnabled === false) {
+      throw new AppError("CUSTOMER_NOT_REGISTERED", "No account found for this mobile. Sign up to continue.", 404);
+    }
+    purpose = "SIGNUP";
   }
-  const sent = await otpProvider.send({ ...body, mobile, tenantId: tenant._id }, { request });
-  return { ...sent, isRegistered };
+  const sent = await otpProvider.send({ ...body, mobile, purpose, tenantId: tenant._id }, { request });
+  return { ...sent, isRegistered, purpose };
 }
 export async function forgotPassword(body, request) {
   const response = { accepted: true, expiresIn: env.OTP_TTL_SECONDS };
@@ -307,14 +311,45 @@ export async function verifyCustomerOtp(body, request) {
     deviceModel: body.deviceInfo?.deviceModel,
   };
   const mobile = canonicalMobile(body.mobile);
-  const otpContext = { tenantId: tenant._id, tenantCode: body.tenantCode, mobile, purpose: body.purpose };
+  const selfRegistrationEnabled = tenant.operations?.customerSelfRegistrationEnabled !== false;
+  let activePurpose = body.purpose;
+  const otpContextFor = (purpose) => ({
+    tenantId: tenant._id,
+    tenantCode: body.tenantCode,
+    mobile,
+    purpose,
+  });
   const sessionToken = randomUUID();
-  const bound = await otpProvider.validateAndClaimSessionLease(
-    { ...otpContext, otp: body.otp, otpId: body.otpId },
+  let bound = await otpProvider.validateAndClaimSessionLease(
+    { ...otpContextFor(activePurpose), otp: body.otp, otpId: body.otpId },
     {},
     sessionToken,
   );
+  let signupOtpRejected = false;
+  if (!bound.ok && body.purpose === "LOGIN" && selfRegistrationEnabled) {
+    const issuedFor = await otpProvider.findMatchingPurpose({
+      ...otpContextFor(body.purpose),
+      otpId: body.otpId,
+    });
+    if (issuedFor === "SIGNUP") {
+      const signupBound = await otpProvider.validateAndClaimSessionLease(
+        { ...otpContextFor("SIGNUP"), otp: body.otp, otpId: body.otpId },
+        {},
+        sessionToken,
+      );
+      if (signupBound.ok) {
+        bound = signupBound;
+        activePurpose = "SIGNUP";
+      } else {
+        signupOtpRejected = true;
+      }
+    }
+  }
+  const otpContext = otpContextFor(activePurpose);
   if (!bound.ok) {
+    if (signupOtpRejected) {
+      throw new AppError("OTP_INVALID", "The OTP is invalid or expired.", 401);
+    }
     const issuedFor = await otpProvider.findMatchingPurpose({
       ...otpContext,
       otpId: body.otpId,
@@ -339,7 +374,7 @@ export async function verifyCustomerOtp(body, request) {
   let customer;
   let isNewCustomer;
   try {
-    const ensured = await ensureCustomerAfterOtp(tenant, body.mobile, body.purpose);
+    const ensured = await ensureCustomerAfterOtp(tenant, body.mobile, activePurpose);
     customer = ensured.customer;
     isNewCustomer = ensured.isNewCustomer;
   } catch (err) {
