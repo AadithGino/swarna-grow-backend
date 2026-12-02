@@ -4,7 +4,7 @@ import { isEcommerceOperational } from "./ecommerce-access.js";
 import { presentDigitalMetalsAccessState } from "./digital-metals-access.js";
 
 /**
- * @typedef {'ecommerce' | 'ecommercePayments' | 'digitalMetals'} ProductModuleKey
+ * @typedef {'schemes' | 'ecommerce' | 'ecommercePayments' | 'digitalMetals'} ProductModuleKey
  */
 
 /**
@@ -21,6 +21,9 @@ export function summarizeProductModules(tenant) {
   const digital = presentDigitalMetalsAccessState(tenant);
 
   return {
+    schemes: {
+      active: ops.schemesEnabled !== false,
+    },
     ecommerce: {
       planEntitled: ecommercePlan,
       tenantEnabled: shopOn,
@@ -43,13 +46,15 @@ export function summarizeProductModules(tenant) {
 
 /**
  * @param {import("../models/index.js").Tenant | Record<string, unknown>} tenant
- * @param {{ ecommerce?: boolean, ecommercePayments?: boolean, digitalMetals?: boolean, enableAll?: boolean }} input
+ * @param {{ schemes?: boolean, ecommerce?: boolean, ecommercePayments?: boolean, digitalMetals?: boolean, enableAll?: boolean }} input
  */
 export function patchesForProductModules(tenant, input) {
+  let schemes = input.schemes;
   let ecommerce = input.ecommerce;
   let ecommercePayments = input.ecommercePayments;
   let digitalMetals = input.digitalMetals;
   if (input.enableAll === true) {
+    schemes = true;
     ecommerce = true;
     ecommercePayments = true;
     digitalMetals = true;
@@ -60,6 +65,9 @@ export function patchesForProductModules(tenant, input) {
   const operationsPatch = {};
   const flags = normalizeFeatureFlags(tenant?.featureFlags);
 
+  if (schemes !== undefined) {
+    operationsPatch.schemesEnabled = schemes === true;
+  }
   if (ecommerce !== undefined) {
     featureOverrides.ecommerce = ecommerce === true;
     operationsPatch.ecommerceEnabled = ecommerce === true;

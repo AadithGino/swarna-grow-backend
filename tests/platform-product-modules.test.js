@@ -15,6 +15,7 @@ test("enableAll sets plan overrides and tenant operations", () => {
   assert.equal(patches.operationsPatch.ecommerceEnabled, true);
   assert.equal(patches.operationsPatch.ecommercePaymentsRolloutEnabled, true);
   assert.equal(patches.operationsPatch.digitalMetalsEnabled, true);
+  assert.equal(patches.operationsPatch.schemesEnabled, true);
   assert.equal(patches.featureFlags.onlinePayments, true);
 
   const merged = {
@@ -28,4 +29,18 @@ test("enableAll sets plan overrides and tenant operations", () => {
   const summary = summarizeProductModules(merged);
   assert.equal(summary.ecommerce.active, true);
   assert.equal(summary.digitalMetals.active, true);
+  assert.equal(summary.schemes.active, true);
+});
+
+test("schemes stay on unless explicitly turned off", () => {
+  const tenant = { subscription: { tier: "STARTER" }, operations: {}, featureFlags: {} };
+  assert.equal(summarizeProductModules(tenant).schemes.active, true);
+  const patches = patchesForProductModules(tenant, { schemes: false });
+  assert.equal(patches.operationsPatch.schemesEnabled, false);
+  const off = summarizeProductModules({
+    ...tenant,
+    operations: patches.operationsPatch,
+  });
+  assert.equal(off.schemes.active, false);
+  assert.equal(off.ecommerce.active, false);
 });

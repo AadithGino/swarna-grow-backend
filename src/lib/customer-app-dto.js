@@ -28,6 +28,7 @@ export function tenantPortalCapabilitiesDto(tenant) {
   if (!tenant) {
     return {
       customerSelfEnrol: true,
+      schemesEnabled: true,
       customerSelfRegistration: true,
       kycMandatory: false,
       multiScheme: true,
@@ -39,6 +40,7 @@ export function tenantPortalCapabilitiesDto(tenant) {
   const ops = tenant.operations ?? {};
   return {
     customerSelfEnrol: ops.customerSelfEnrolEnabled !== false,
+    schemesEnabled: ops.schemesEnabled !== false,
     customerSelfRegistration: ops.customerSelfRegistrationEnabled !== false,
     kycMandatory: isKycMandatoryForEnrolment(tenant),
     multiScheme: !isOneActiveSchemePerCustomerEnforced(tenant),

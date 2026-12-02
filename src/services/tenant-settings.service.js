@@ -197,6 +197,7 @@ function presentOperations(tenant) {
     paymentReversalWindowHours: ops.paymentReversalWindowHours ?? 48,
     redemptionApprovalRequired: ops.redemptionApprovalRequired ?? true,
     termsAndConditions: ops.termsAndConditions ?? "",
+    schemesEnabled: ops.schemesEnabled !== false,
     ecommerceEnabled: ops.ecommerceEnabled === true,
     digitalMetalsEnabled: ops.digitalMetalsEnabled === true,
     ecommerce: presentEcommerceAccessState(tenant),

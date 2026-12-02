@@ -109,6 +109,7 @@ export const platformPlayStoreReviewOtpBody = z.object({
 
 export const platformProductModulesBody = z
   .object({
+    schemes: z.boolean().optional(),
     ecommerce: z.boolean().optional(),
     ecommercePayments: z.boolean().optional(),
     digitalMetals: z.boolean().optional(),
@@ -118,6 +119,7 @@ export const platformProductModulesBody = z
   .refine(
     (body) =>
       body.enableAll === true
+      || body.schemes !== undefined
       || body.ecommerce !== undefined
       || body.ecommercePayments !== undefined
       || body.digitalMetals !== undefined,

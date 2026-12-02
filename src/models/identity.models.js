@@ -87,6 +87,8 @@ const tenantOperationsSchema = new mongoose.Schema(
     paymentReversalWindowHours: { type: Number, default: 48 },
     redemptionApprovalRequired: { type: Boolean, default: true },
     termsAndConditions: { type: String, default: "" },
+    /** Gold savings plans, collections, and scheme payments. Off = ecommerce/digital metals only. */
+    schemesEnabled: { type: Boolean, default: true },
     ecommerceEnabled: { type: Boolean, default: false },
     /** Tenant opt-in for live ecommerce PhonePe checkout (with platform ECOMMERCE_PAYMENTS_ROLLOUT_ENABLED). */
     ecommercePaymentsRolloutEnabled: { type: Boolean, default: false },
