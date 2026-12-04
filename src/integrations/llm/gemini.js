@@ -97,10 +97,17 @@ function assistantLlmTimeoutMs() {
 async function geminiFetch(url, init) {
   const timeoutMs = assistantLlmTimeoutMs();
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    return await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
   } catch (err) {
     if (err?.name === "TimeoutError" || err?.name === "AbortError") {
-      throw new AppError("ASSISTANT_LLM_TIMEOUT", "Assistant request timed out.", 504);
+      throw new AppError(
+        "ASSISTANT_LLM_TIMEOUT",
+        "Assistant request timed out.",
+        504,
+      );
     }
     throw err;
   }
@@ -155,7 +162,9 @@ export async function interpretWithGemini({
 
   const body = {
     systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-    contents: [{ role: "user", parts: [{ text: JSON.stringify(userPayload) }] }],
+    contents: [
+      { role: "user", parts: [{ text: JSON.stringify(userPayload) }] },
+    ],
     generationConfig: {
       temperature: 0.1,
       responseMimeType: "application/json",
@@ -188,12 +197,20 @@ export async function interpretWithGemini({
   const text =
     json?.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") ?? "";
   if (!text.trim()) {
-    throw new AppError("ASSISTANT_LLM_EMPTY", "Assistant returned an empty response.", 502);
+    throw new AppError(
+      "ASSISTANT_LLM_EMPTY",
+      "Assistant returned an empty response.",
+      502,
+    );
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new AppError("ASSISTANT_LLM_PARSE", "Assistant returned invalid JSON.", 502);
+    throw new AppError(
+      "ASSISTANT_LLM_PARSE",
+      "Assistant returned invalid JSON.",
+      502,
+    );
   }
 }
 
@@ -203,10 +220,17 @@ export async function interpretWithGemini({
 export async function narrateWithGemini({ question, facts }) {
   const model = env.ASSISTANT_MODEL || "gemini-3.5-flash-lite";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
-  const systemText = facts?.composite ? NARRATE_COMPOSITE_PROMPT : NARRATE_SYSTEM_PROMPT;
+  const systemText = facts?.composite
+    ? NARRATE_COMPOSITE_PROMPT
+    : NARRATE_SYSTEM_PROMPT;
   const body = {
     systemInstruction: { parts: [{ text: systemText }] },
-    contents: [{ role: "user", parts: [{ text: JSON.stringify({ question, ...facts }) }] }],
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: JSON.stringify({ question, ...facts }) }],
+      },
+    ],
     generationConfig: {
       temperature: 0.35,
       maxOutputTokens: facts?.composite ? 280 : 140,
@@ -219,9 +243,12 @@ export async function narrateWithGemini({ question, facts }) {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new AppError("ASSISTANT_LLM_ERROR", "Narration failed.", 502, { status: res.status });
+    throw new AppError("ASSISTANT_LLM_ERROR", "Narration failed.", 502, {
+      status: res.status,
+    });
   }
   const json = await res.json();
-  const text = json?.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") ?? "";
+  const text =
+    json?.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") ?? "";
   return text.trim();
 }

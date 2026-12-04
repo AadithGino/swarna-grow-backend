@@ -13,6 +13,11 @@ import {
   UserStatus,
 } from "../../src/constants/enums.js";
 import { prefixStorageObjectKey, storageProvider } from "../../src/integrations/storage.provider.js";
+import {
+  CATALOG_IMAGE_CACHE_CONTROL,
+  catalogWebpFileName,
+  optimizeCatalogImageBuffer,
+} from "./optimize-catalog-image.js";
 import { attachSubscriptionCatalogPlan } from "../../src/lib/subscription-plan-for-tenant.js";
 import { normalizeEcommerceSlug } from "../../src/lib/ecommerce-slug.js";
 import { createId } from "../../src/lib/ids.js";
@@ -185,13 +190,6 @@ function resolveImagePaths(assetRoot, categoryName, sku, refs) {
   return picked.slice(0, 5);
 }
 
-function contentTypeFor(filePath) {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".png") return "image/png";
-  if (ext === ".webp") return "image/webp";
-  return "image/jpeg";
-}
-
 async function createUploadFromFile({
   tenantId,
   ownerId,
@@ -200,14 +198,20 @@ async function createUploadFromFile({
   index,
   purpose = UploadPurpose.ECOMMERCE_PRODUCT_IMAGE,
 }) {
-  const buf = fs.readFileSync(filePath);
-  const baseName = path.basename(filePath);
+  const raw = fs.readFileSync(filePath);
+  const optimized = await optimizeCatalogImageBuffer(raw);
+  const baseName = catalogWebpFileName(path.basename(filePath));
   const uploadId = createId("upload");
   const objectKey = prefixStorageObjectKey(
     `${tenantId}/${purpose.toLowerCase()}/${uploadId}/${baseName}`,
   );
-  const contentType = contentTypeFor(filePath);
-  await storageProvider.uploadFile({ objectKey, body: buf, contentType });
+  const contentType = optimized.contentType;
+  await storageProvider.uploadFile({
+    objectKey,
+    body: optimized.buffer,
+    contentType,
+    cacheControl: CATALOG_IMAGE_CACHE_CONTROL,
+  });
   await Upload.create({
     _id: uploadId,
     tenantId,
@@ -215,7 +219,7 @@ async function createUploadFromFile({
     purpose,
     fileName: baseName,
     contentType,
-    sizeBytes: buf.length,
+    sizeBytes: optimized.buffer.length,
     objectKey,
     status: UploadStatus.UPLOADED,
     attachedEntityType: "ECOMMERCE_PRODUCT",

@@ -79,7 +79,7 @@ export const storageProvider = {
     assertLiveStorageConfigured();
     return getSignedUrl(client, new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }), { expiresIn: 900 });
   },
-  async uploadFile({ objectKey, body, contentType = "application/octet-stream" }) {
+  async uploadFile({ objectKey, body, contentType = "application/octet-stream", cacheControl }) {
     const payload = Buffer.isBuffer(body) ? body : Buffer.from(body ?? "");
     if (env.PROVIDER_MODE === "mock") {
       const { filePath } = resolveMockPath(objectKey);
@@ -87,7 +87,13 @@ export const storageProvider = {
       await fs.writeFile(filePath, payload);
       return objectKey;
     }
-    await client.send(new PutObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey, Body: payload, ContentType: contentType }));
+    await client.send(new PutObjectCommand({
+      Bucket: env.S3_BUCKET,
+      Key: objectKey,
+      Body: payload,
+      ContentType: contentType,
+      ...(cacheControl ? { CacheControl: cacheControl } : {}),
+    }));
     return objectKey;
   },
   async readObjectBody(objectKey) {
