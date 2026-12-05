@@ -12,7 +12,7 @@ import {
   platformDigitalMetalsTaxApproveBody,
   platformDigitalMetalsTermsBody,
 } from "../validators/digital-metals.validators.js";
-import { platformCreatePlanBody, platformCreateTenantBody, platformDeprecatePlanBody, platformDigitalMetalsPauseBody, platformFcmIntegrationBody, platformFlagsBody, platformInvoiceCreateBody, platformMarkInvoicePaidBody, platformLogoutBody, platformOwnerCredentialsBody, platformPhonePeIntegrationBody, platformPlayStoreReviewOtpBody, platformProductModulesBody, platformSubscriptionCancelBody, platformSubscriptionChangeBody, platformSubscriptionExtendBody, platformSubscriptionLimitsBody, platformTenantActionBody, platformTenantListQuery, platformUpdatePlanBody, platformUpdateTenantBody, platformWebhookRetryBody, platformMessageCentralIntegrationBody, platformMessageCentralVerifyBody } from "../validators/platform.validators.js";
+import { platformCreatePlanBody, platformCreateTenantBody, platformDeprecatePlanBody, platformDigitalMetalsPauseBody, platformFcmIntegrationBody, platformFlagsBody, platformGoldLeaseBody, platformInvoiceCreateBody, platformMarkInvoicePaidBody, platformLogoutBody, platformOwnerCredentialsBody, platformPhonePeIntegrationBody, platformPlayStoreReviewOtpBody, platformProductModulesBody, platformSubscriptionCancelBody, platformSubscriptionChangeBody, platformSubscriptionExtendBody, platformSubscriptionLimitsBody, platformTenantActionBody, platformTenantListQuery, platformUpdatePlanBody, platformUpdateTenantBody, platformWebhookRetryBody, platformMessageCentralIntegrationBody, platformMessageCentralVerifyBody } from "../validators/platform.validators.js";
 import { loginRateLimit } from "../middlewares/security.middleware.js";
 import { z } from "zod";
 import * as demoController from "../controllers/demo.controller.js";
@@ -87,6 +87,13 @@ platformRouter.post(
   validate({ body: platformPlayStoreReviewOtpBody }),
   idempotent,
   asyncHandler(controller.playStoreReviewOtp),
+);
+platformRouter.post(
+  "/tenants/:tenantId/gold-lease",
+  tenantIdParam,
+  validate({ body: platformGoldLeaseBody }),
+  idempotent,
+  asyncHandler(controller.goldLeaseModule),
 );
 platformRouter.post(
   "/tenants/:tenantId/product-modules",

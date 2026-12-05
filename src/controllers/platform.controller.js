@@ -39,6 +39,8 @@ export const digitalMetalsPause = async (req, res) =>
   sendSuccess(res, await platform.setPlatformDigitalMetalsPause(req.params.tenantId, req.body, req));
 export const playStoreReviewOtp = async (req, res) =>
   sendSuccess(res, await platform.setPlayStoreReviewOtp(req.params.tenantId, req.body, req));
+export const goldLeaseModule = async (req, res) =>
+  sendSuccess(res, await platform.setPlatformTenantGoldLease(req.params.tenantId, req.body, req));
 export const productModules = async (req, res) =>
   sendSuccess(res, await platform.setPlatformTenantProductModules(req.params.tenantId, req.body, req));
 

@@ -46,6 +46,10 @@ function uiTypeForMessageType(type) {
     case "DIGITAL_METAL_PAYOUT_UPDATE":
     case "DIGITAL_METAL_REDEMPTION_UPDATE":
     case "DIGITAL_METAL_DOCUMENT_READY":
+    case "GOLD_LEASE_STARTED":
+    case "GOLD_LEASE_RETURN_CREDITED":
+    case "GOLD_LEASE_MATURED":
+    case "GOLD_LEASE_CLOSED":
       return "DIGITAL_METALS";
     default:
       return "GENERAL";
@@ -101,6 +105,10 @@ function titleForRow(row) {
     case "DIGITAL_METAL_PAYOUT_UPDATE":
     case "DIGITAL_METAL_REDEMPTION_UPDATE":
     case "DIGITAL_METAL_DOCUMENT_READY":
+    case "GOLD_LEASE_STARTED":
+    case "GOLD_LEASE_RETURN_CREDITED":
+    case "GOLD_LEASE_MATURED":
+    case "GOLD_LEASE_CLOSED":
       if (row.templateParams?.title) return String(row.templateParams.title);
       return "Digital metals update";
     case "MANUAL_PUSH":
@@ -180,6 +188,10 @@ function bodyForRow(row, ctx) {
     case "DIGITAL_METAL_PAYOUT_UPDATE":
     case "DIGITAL_METAL_REDEMPTION_UPDATE":
     case "DIGITAL_METAL_DOCUMENT_READY":
+    case "GOLD_LEASE_STARTED":
+    case "GOLD_LEASE_RETURN_CREDITED":
+    case "GOLD_LEASE_MATURED":
+    case "GOLD_LEASE_CLOSED":
       if (row.templateParams?.body) return String(row.templateParams.body);
       return "Open digital metals in the app for details.";
     case "MANUAL_PUSH":

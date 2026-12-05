@@ -9,6 +9,7 @@ function job(queue, id, repeat, name, data = {}) {
 export const schedulerRepeatableJobs = [
   job(QueueKind.MAINTENANCE, "digital-metals-reservation-expiry", { every: 60_000 }, "digital-metals-reservation-expiry"),
   job(QueueKind.SCHEDULER, "maturity-daily", { pattern: "5 0 * * *", tz: "Asia/Kolkata" }, "maturity"),
+  job(QueueKind.SCHEDULER, "gold-lease-maturity-hourly", { pattern: "7 * * * *", tz: "Asia/Kolkata" }, "gold-lease-maturity"),
   job(QueueKind.SCHEDULER, "due-installments-daily", { pattern: "8 0 * * *", tz: "Asia/Kolkata" }, "due-installments"),
   job(QueueKind.SCHEDULER, "overdue-daily", { pattern: "10 0 * * *", tz: "Asia/Kolkata" }, "overdue"),
   job(QueueKind.SCHEDULER, "payment-reminders-hourly", { pattern: "0 * * * *", tz: "Asia/Kolkata" }, "payment-reminders"),

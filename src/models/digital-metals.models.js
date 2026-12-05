@@ -213,7 +213,7 @@ const digitalMetalReservationSchema = new mongoose.Schema(
     customerId: { type: String, required: true, index: true },
     metal: enumField(DigitalMetalKind, { required: true }),
     finenessPpm: integerField({ required: true }),
-    purpose: { type: String, enum: ["SELL", "REDEMPTION"], required: true },
+    purpose: { type: String, enum: ["SELL", "REDEMPTION", "LEASE"], required: true },
     status: {
       type: String,
       enum: ["ACTIVE", "COMMITTED", "RELEASED", "CANCELLED"],

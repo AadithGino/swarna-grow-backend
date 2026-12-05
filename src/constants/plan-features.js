@@ -13,6 +13,7 @@ export const DEFAULT_PLAN_FEATURES = Object.freeze({
     ecommerce: false,
     ecommercePayments: false,
     digitalMetals: false,
+    goldLease: false,
   },
   [PlanTier.GROWTH]: {
     multiBranch: true,
@@ -25,6 +26,7 @@ export const DEFAULT_PLAN_FEATURES = Object.freeze({
     ecommerce: false,
     ecommercePayments: false,
     digitalMetals: false,
+    goldLease: false,
   },
   [PlanTier.PRO]: {
     multiBranch: true,
@@ -37,6 +39,7 @@ export const DEFAULT_PLAN_FEATURES = Object.freeze({
     ecommerce: false,
     ecommercePayments: false,
     digitalMetals: false,
+    goldLease: false,
   },
   [PlanTier.CUSTOM]: {
     multiBranch: true,
@@ -49,6 +52,7 @@ export const DEFAULT_PLAN_FEATURES = Object.freeze({
     ecommerce: false,
     ecommercePayments: false,
     digitalMetals: false,
+    goldLease: false,
   },
 });
 

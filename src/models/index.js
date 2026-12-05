@@ -14,6 +14,7 @@ export * from "./ecommerce.models.js";
 export * from "./ecommerce-commerce.models.js";
 export * from "./ecommerce-booking.models.js";
 export * from "./digital-metals.models.js";
+export * from "./gold-lease.models.js";
 export * from "./assistant.models.js";
 
 export * from "./enrolment-operation.model.js";

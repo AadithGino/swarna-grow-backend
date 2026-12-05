@@ -70,6 +70,7 @@
     "seed:rua-jewellery": "node --env-file=.env scripts/seed-rua-jewellery.js",
     "patch:demo-ecommerce-checkout-tax": "node --env-file=.env scripts/patch-demo-ecommerce-checkout-tax.js",
     "patch:demo-ecommerce-stock": "node --env-file=.env scripts/patch-demo-ecommerce-stock.js",
+    "patch:enable-gold-lease": "node --env-file=.env scripts/patch-enable-gold-lease.js",
     "generate:almas-branding": "node scripts/generate-almas-branding-assets.js",
     "patch:kairali-recent-collections": "node --env-file=.env scripts/patch-kairali-recent-collections.js",
     "patch:kairali-dashboard-collections": "node --env-file=.env scripts/patch-kairali-dashboard-collections.js",

@@ -99,6 +99,12 @@ GET /admin/ecommerce/store-status
 GET /admin/ecommerce/tax-settings
 GET /admin/exports
 GET /admin/exports/:exportId
+GET /admin/gold-lease/customers/:customerId
+GET /admin/gold-lease/leases
+GET /admin/gold-lease/leases/:leaseId
+GET /admin/gold-lease/returns-due
+GET /admin/gold-lease/settings
+GET /admin/gold-lease/summary
 GET /admin/gold-rate/current
 GET /admin/gold-rate/history
 GET /admin/gold-rate/notifications
@@ -154,6 +160,9 @@ GET /app/digital-metals/delivery-addresses
 GET /app/digital-metals/documents/:artifactId
 GET /app/digital-metals/documents/:artifactId/download-url
 GET /app/digital-metals/documents/by-subject
+GET /app/digital-metals/leases
+GET /app/digital-metals/leases/:leaseId
+GET /app/digital-metals/leases/capability
 GET /app/digital-metals/orders/open-summary
 GET /app/digital-metals/passbook
 GET /app/digital-metals/portfolio
@@ -262,6 +271,7 @@ PATCH /admin/ecommerce/banners/:bannerId
 PATCH /admin/ecommerce/categories/:categoryId
 PATCH /admin/ecommerce/orders/:orderId/delivery-tracking
 PATCH /admin/ecommerce/products/:productId
+PATCH /admin/gold-lease/settings
 PATCH /admin/scheme-plans/:planId
 PATCH /admin/settings/branding
 PATCH /admin/settings/operations
@@ -373,6 +383,11 @@ POST /admin/ecommerce/return-requests/:returnRequestId/record-manual-refund
 POST /admin/ecommerce/return-requests/:returnRequestId/refund-case
 POST /admin/ecommerce/return-requests/:returnRequestId/resolve
 POST /admin/exports
+POST /admin/gold-lease/customers/:customerId/leases
+POST /admin/gold-lease/customers/:customerId/quote
+POST /admin/gold-lease/leases/:leaseId/close
+POST /admin/gold-lease/leases/:leaseId/close-quote
+POST /admin/gold-lease/schedule-lines/:lineId/credit
 POST /admin/gold-rate
 POST /admin/grievances/:grievanceId/assign
 POST /admin/grievances/:grievanceId/messages
@@ -412,6 +427,10 @@ POST /app/digital-metals/buy-orders/:orderId/test-harness/complete-payment
 POST /app/digital-metals/delivery-addresses
 POST /app/digital-metals/documents/:artifactId/retry
 POST /app/digital-metals/documents/request
+POST /app/digital-metals/leases
+POST /app/digital-metals/leases/:leaseId/close
+POST /app/digital-metals/leases/:leaseId/close-quote
+POST /app/digital-metals/leases/quote
 POST /app/digital-metals/quotes/buy
 POST /app/digital-metals/quotes/redemption
 POST /app/digital-metals/quotes/sell
@@ -452,6 +471,7 @@ POST /platform/tenants/:tenantId/digital-metals/pause
 POST /platform/tenants/:tenantId/digital-metals/tax-profile/approve
 POST /platform/tenants/:tenantId/digital-metals/terms/publish
 POST /platform/tenants/:tenantId/go-live
+POST /platform/tenants/:tenantId/gold-lease
 POST /platform/tenants/:tenantId/integrations/message-central/verify
 POST /platform/tenants/:tenantId/integrations/payment-gateway/verify
 POST /platform/tenants/:tenantId/invoices

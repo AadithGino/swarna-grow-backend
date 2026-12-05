@@ -107,6 +107,9 @@ export const platformPlayStoreReviewOtpBody = z.object({
   enabled: z.boolean(),
 }).strict();
 
+/** Custom Gold Lease module switch (per tenant). */
+export const platformGoldLeaseBody = z.object({ enabled: z.boolean() }).strict();
+
 export const platformProductModulesBody = z
   .object({
     schemes: z.boolean().optional(),
@@ -249,6 +252,7 @@ export const platformRouteValidators = {
   "POST /tenants/:tenantId/digital-metals/pause": { params: tenantIdParam, body: platformDigitalMetalsPauseBody },
   "POST /tenants/:tenantId/playstore-review-otp": { params: tenantIdParam, body: platformPlayStoreReviewOtpBody },
   "POST /tenants/:tenantId/product-modules": { params: tenantIdParam, body: platformProductModulesBody },
+  "POST /tenants/:tenantId/gold-lease": { params: tenantIdParam, body: platformGoldLeaseBody },
   "POST /tenants/:tenantId/digital-metals/tax-profile/approve": {
     params: tenantIdParam,
     body: platformDigitalMetalsTaxApproveBody,

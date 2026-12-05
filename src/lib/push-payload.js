@@ -134,6 +134,10 @@ export function buildPushPayload({ message, scheme, payment, tenant }) {
     case MessageType.DIGITAL_METAL_PAYOUT_UPDATE:
     case MessageType.DIGITAL_METAL_REDEMPTION_UPDATE:
     case MessageType.DIGITAL_METAL_DOCUMENT_READY:
+    case MessageType.GOLD_LEASE_STARTED:
+    case MessageType.GOLD_LEASE_RETURN_CREDITED:
+    case MessageType.GOLD_LEASE_MATURED:
+    case MessageType.GOLD_LEASE_CLOSED:
       title = String(message.templateParams?.title ?? "Digital metals update");
       body = String(message.templateParams?.body ?? "Open digital metals in the app.");
       deepLink = String(message.templateParams?.deepLink ?? "/digital-metals");
@@ -160,6 +164,7 @@ export function buildPushPayload({ message, scheme, payment, tenant }) {
     schemeEffectiveDate: String(message.templateParams?.schemeEffectiveDate ?? ""),
     effectiveAt: String(message.templateParams?.effectiveAt ?? ""),
     branchId: String(message.templateParams?.branchId ?? ""),
+    ...(message.templateParams?.leaseId ? { leaseId: String(message.templateParams.leaseId) } : {}),
   };
 
   return {

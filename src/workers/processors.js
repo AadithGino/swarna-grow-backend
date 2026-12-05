@@ -995,6 +995,11 @@ export async function processScheduler(job) {
   } = await import("../services/scheme-maintenance.service.js");
 
   if (job.name === "maturity") await runMaturityMaintenance({ today });
+  if (job.name === "gold-lease-maturity") {
+    const { runGoldLeaseMaturity } = await import("../services/gold-lease.service.js");
+    const result = await runGoldLeaseMaturity();
+    if (result.failed > 0) throw new Error(`Gold lease maturity failed for ${result.failed} lease(s); will retry.`);
+  }
   if (job.name === "due-installments") await runDueInstallmentMaintenance({ today });
   if (job.name === "overdue") await runOverdueMaintenance({ today });
   if (job.name === "payment-reminders") {

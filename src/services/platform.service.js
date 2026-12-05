@@ -1431,6 +1431,44 @@ export async function updateAppConfig(body, req) {
   return next;
 }
 
+/** Switch the custom Gold Lease module for one tenant (plan feature override `goldLease`). */
+export async function setPlatformTenantGoldLease(tenantId, body, req) {
+  const tenant = await Tenant.findById(tenantId);
+  if (!tenant) throw errors.notFound("Tenant");
+  const enabled = body.enabled === true;
+  const { isPlanFeatureEnabled } = await import("../lib/feature-entitlements.js");
+  const { attachSubscriptionCatalogPlan } = await import("../lib/subscription-plan-for-tenant.js");
+  const resolved = await attachSubscriptionCatalogPlan(tenant.toObject());
+  if (enabled && !isPlanFeatureEnabled(resolved, "digitalMetals")) {
+    throw new AppError(
+      "VALIDATION_FAILED",
+      "Turn on Digital Gold & Silver for this jewellery before enabling Gold Lease.",
+      422,
+    );
+  }
+  const before = { goldLease: isPlanFeatureEnabled(resolved, "goldLease") };
+  tenant.subscription ??= {};
+  tenant.subscription.featureOverrides = {
+    ...(tenant.subscription.featureOverrides?.toObject?.() ?? tenant.subscription.featureOverrides ?? {}),
+    goldLease: enabled,
+  };
+  tenant.markModified("subscription");
+  tenant.version += 1;
+  await tenant.save();
+  if (req) {
+    await auditPlatformMutation({
+      req,
+      action: enabled ? "PLATFORM_GOLD_LEASE_ENABLED" : "PLATFORM_GOLD_LEASE_DISABLED",
+      entityType: AuditEntityType.TENANT,
+      entityId: tenantId,
+      tenantId,
+      before,
+      after: { goldLease: enabled },
+    });
+  }
+  return { tenantId, goldLease: enabled, version: tenant.version };
+}
+
 export async function setPlatformTenantProductModules(tenantId, body, req) {
   const { patchesForProductModules, summarizeProductModules } = await import("../lib/platform-tenant-product-modules.js");
   const tenant = await Tenant.findById(tenantId);

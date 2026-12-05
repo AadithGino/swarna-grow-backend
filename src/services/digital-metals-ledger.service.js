@@ -13,6 +13,7 @@ import {
   DigitalMetalRedemptionOrder,
   DigitalMetalSellOrder,
   DigitalMetalWallet,
+  GoldLease,
 } from "../models/index.js";
 import { assertTenantOwnsCustomerScope } from "./digital-metals.service.js";
 
@@ -230,6 +231,49 @@ export async function creditWalletFromPurchase(session, params) {
     idempotencyKey: params.idempotencyKey ?? `purchase-credit:${params.orderId}`,
     metadata: params.metadata ?? null,
   });
+}
+
+/**
+ * Gold Lease monthly return credit — called only by gold-lease.service inside its transaction.
+ * The idempotency key is derived from the schedule line so a line can never be credited twice.
+ */
+export async function creditWalletFromLeaseReturn(session, {
+  tenantId,
+  customerId,
+  metal,
+  finenessPpm,
+  quantityUg,
+  leaseId,
+  lineId,
+  metadata = null,
+}) {
+  if (!leaseId || !lineId) throw new AppError("INVALID_STATE", "Lease return credit needs lease and line ids.", 500);
+  return creditWalletInternal(session, {
+    tenantId,
+    customerId,
+    metal,
+    finenessPpm,
+    quantityUg,
+    idempotencyKey: `gold-lease-return:${lineId}`,
+    referenceType: "LEASE_RETURN",
+    referenceId: lineId,
+    metadata: { leaseId, lineId, ...(metadata ?? {}) },
+  });
+}
+
+/** µg locked by ACTIVE gold-lease reservations, keyed by wallet id. */
+export async function leaseLockedUgByWallet(tenantId, walletIds, session = null) {
+  const ids = (walletIds ?? []).map(String).filter(Boolean);
+  if (!ids.length) return new Map();
+  const rows = await DigitalMetalReservation.aggregate([
+    { $match: { tenantId, walletId: { $in: ids }, purpose: "LEASE", status: "ACTIVE" } },
+    { $group: { _id: "$walletId", quantityUg: { $sum: "$quantityUg" } } },
+  ]).session(session);
+  return new Map(rows.map((row) => [String(row._id), row.quantityUg ?? 0]));
+}
+
+function withLeaseLock(dto, lockedByWallet) {
+  return { ...dto, lockedForLeaseUg: String(lockedByWallet.get(String(dto.id)) ?? 0) };
 }
 
 /**
@@ -525,9 +569,10 @@ export async function listCustomerPortfolio(req) {
     tenantId: req.auth.tenantId,
     customerId: req.auth.id,
   }).lean();
+  const locked = await leaseLockedUgByWallet(req.auth.tenantId, wallets.map((w) => w._id));
   const items = [];
   for (const w of wallets) {
-    items.push(await attachEstimatedSaleValue(req.auth.tenantId, mapWalletDto(w)));
+    items.push(await attachEstimatedSaleValue(req.auth.tenantId, withLeaseLock(mapWalletDto(w), locked)));
   }
   return {
     items,
@@ -610,9 +655,10 @@ export async function listCustomerPassbook(req) {
     req.auth.id,
     withSell,
   );
+  const leaseItems = await attachGoldLeaseSummariesToPassbookItems(req.auth.tenantId, req.auth.id, enrichedItems);
   return {
-    items: enrichedItems,
-    meta: { nextCursor: hasMore ? enrichedItems[enrichedItems.length - 1]?.id ?? null : null, hasMore, limit },
+    items: leaseItems,
+    meta: { nextCursor: hasMore ? leaseItems[leaseItems.length - 1]?.id ?? null : null, hasMore, limit },
   };
 }
 
@@ -777,6 +823,67 @@ async function attachRedemptionSummariesToPassbookItems(tenantId, customerId, it
   });
 }
 
+/** Label gold-lease lock, release and monthly-return rows so the passbook never shows them as sells. */
+async function attachGoldLeaseSummariesToPassbookItems(tenantId, customerId, items) {
+  const leaseIds = new Set();
+  const reservationIds = new Set();
+  for (const row of items) {
+    if (row.sellOrderId || row.redemptionOrderId) continue;
+    const ref = row.referenceId ? String(row.referenceId) : "";
+    if (row.referenceType === "GOLD_LEASE" && ref) leaseIds.add(ref);
+    if (row.referenceType === "LEASE_RETURN" && row.metadata?.leaseId) leaseIds.add(String(row.metadata.leaseId));
+    if (row.referenceType === "RESERVATION" && ref.startsWith("dmrsv_")) reservationIds.add(ref);
+  }
+  const reservationToLeaseKey = new Map();
+  if (reservationIds.size) {
+    const reservations = await DigitalMetalReservation.find({
+      tenantId,
+      customerId,
+      _id: { $in: [...reservationIds] },
+      purpose: "LEASE",
+    }).select("_id idempotencyKey").lean();
+    for (const r of reservations) reservationToLeaseKey.set(String(r._id), r.idempotencyKey);
+  }
+  if (!leaseIds.size && !reservationToLeaseKey.size) return items;
+  const leases = await GoldLease.find({
+    tenantId,
+    customerId,
+    $or: [
+      { _id: { $in: [...leaseIds] } },
+      { reservationIdempotencyKey: { $in: [...reservationToLeaseKey.values()] } },
+    ],
+  }).select("_id leaseNumber status quantityUg maturityDate reservationIdempotencyKey").lean();
+  const byId = new Map(leases.map((l) => [String(l._id), l]));
+  const byReserveKey = new Map(leases.map((l) => [l.reservationIdempotencyKey, l]));
+  const summary = (lease) => ({
+    kind: "GOLD_LEASE",
+    leaseId: lease._id,
+    leaseNumber: lease.leaseNumber,
+    status: lease.status,
+    quantityUg: String(lease.quantityUg),
+    maturityDate: lease.maturityDate,
+  });
+  return items.map((row) => {
+    if (row.sellOrderId || row.redemptionOrderId) return row;
+    const ref = row.referenceId ? String(row.referenceId) : "";
+    if (row.referenceType === "GOLD_LEASE") {
+      const lease = byId.get(ref);
+      return lease ? { ...row, leaseId: lease._id, leaseSummary: summary(lease) } : row;
+    }
+    if (row.referenceType === "LEASE_RETURN") {
+      const lease = byId.get(String(row.metadata?.leaseId ?? ""));
+      return lease ? { ...row, leaseId: lease._id, leaseSummary: summary(lease) } : row;
+    }
+    if (row.referenceType === "RESERVATION" && reservationToLeaseKey.has(ref)) {
+      const lease = byReserveKey.get(reservationToLeaseKey.get(ref));
+      return lease
+        ? { ...row, referenceType: "GOLD_LEASE_RELEASE", leaseId: lease._id, leaseSummary: summary(lease) }
+        : row;
+    }
+    return row;
+  });
+}
+
 export async function listAdminCustomerWallets(req) {
   const customer = await Customer.findOne({ _id: req.params.customerId, tenantId: req.auth.tenantId }).lean();
   if (!customer) throw errors.notFound("Customer");
@@ -785,7 +892,8 @@ export async function listAdminCustomerWallets(req) {
     tenantId: req.auth.tenantId,
     customerId: customer._id,
   }).lean();
-  return { items: wallets.map(mapWalletDto) };
+  const locked = await leaseLockedUgByWallet(req.auth.tenantId, wallets.map((w) => w._id));
+  return { items: wallets.map((w) => withLeaseLock(mapWalletDto(w), locked)) };
 }
 
 export async function listAdminCustomerPassbook(req) {

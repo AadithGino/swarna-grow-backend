@@ -214,6 +214,10 @@ export const MessageType = makeEnum(
   "DIGITAL_METAL_PAYOUT_UPDATE",
   "DIGITAL_METAL_REDEMPTION_UPDATE",
   "DIGITAL_METAL_DOCUMENT_READY",
+  "GOLD_LEASE_STARTED",
+  "GOLD_LEASE_RETURN_CREDITED",
+  "GOLD_LEASE_MATURED",
+  "GOLD_LEASE_CLOSED",
 );
 export const MessageTemplateKey = makeEnum(
   "PAYMENT_SUCCESS_MEDIA",
@@ -303,6 +307,7 @@ export const AuditEntityType = makeEnum(
   "ECOMMERCE_INVENTORY",
   "ECOMMERCE_FULFILMENT_SETTINGS",
   "ECOMMERCE_BOOKING",
+  "GOLD_LEASE",
 );
 export const EcommerceProductStatus = makeEnum(
   "DRAFT",

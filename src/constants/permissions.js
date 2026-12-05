@@ -35,6 +35,12 @@ export const Permission = Object.freeze({
   DIGITAL_METALS_RISK_MANAGE: "digital-metals.risk.manage",
   /** Buy or sell Digi Gold for a customer at the counter; also pay cash for counter sells. */
   DIGITAL_METALS_ASSISTED_TRADE: "digital-metals.assisted.trade",
+  /** View gold leases, schedules and returns due (custom Gold Lease module). */
+  GOLD_LEASE_READ: "gold-lease.read",
+  /** Start and close gold leases for customers, and credit monthly lease returns. */
+  GOLD_LEASE_MANAGE: "gold-lease.manage",
+  /** Change gold-lease terms, rates and limits. */
+  GOLD_LEASE_SETTINGS_WRITE: "gold-lease.settings.write",
   SETTINGS_READ: "settings.read", SETTINGS_WRITE: "settings.write",
   GRIEVANCE_READ: "grievance.read", GRIEVANCE_REPLY: "grievance.reply", GRIEVANCE_ASSIGN: "grievance.assign", GRIEVANCE_RESOLVE: "grievance.resolve",
   AUDIT_READ: "audit.read",
@@ -71,6 +77,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     Permission.DIGITAL_METALS_PROCUREMENT_WRITE,
     Permission.DIGITAL_METALS_ADJUSTMENT_WRITE,
     Permission.DIGITAL_METALS_PAYOUT_APPROVE,
+    Permission.GOLD_LEASE_SETTINGS_WRITE,
   ].includes(permission)),
   BRANCH_STAFF: [Permission.CUSTOMER_READ, Permission.CUSTOMER_WRITE, Permission.CUSTOMER_PASSWORD_WRITE, Permission.PLAN_READ, Permission.SCHEME_READ, Permission.SCHEME_WRITE, Permission.PAYMENT_READ, Permission.PAYMENT_RECORD, Permission.CASH_READ, Permission.CASH_HANDOVER, Permission.GRIEVANCE_READ, Permission.GRIEVANCE_REPLY],
   /** Field collector: search customers, view schemes, record cash, hand over cash — no enrol/KYC/grievances/plan admin. */

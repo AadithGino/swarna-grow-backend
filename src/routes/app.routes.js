@@ -48,6 +48,14 @@ import {
   digitalMetalsCustomerOrderListQuery,
 } from "../validators/digital-metals.validators.js";
 import { attachDigitalMetalsCapability } from "../middlewares/digital-metals.middleware.js";
+import { requireGoldLease } from "../middlewares/gold-lease.middleware.js";
+import * as goldLease from "../controllers/gold-lease.controller.js";
+import {
+  goldLeaseCloseBody,
+  goldLeaseCustomerCreateBody,
+  goldLeaseCustomerListQuery,
+  goldLeaseQuoteBody,
+} from "../validators/gold-lease.validators.js";
 import {
   ecommerceAddressCreateBody,
   ecommerceAddressPatchBody,
@@ -357,6 +365,46 @@ appRouter.get("/gold-rate/history", asyncHandler(async (req, res) => {
 }));
 
 appRouter.get("/digital-metals/capability", asyncHandler(digitalMetals.customerCapability));
+/* Gold Lease (custom module): lock part of the gold wallet for a fixed term; monthly bonus credited by the jeweller. */
+appRouter.get("/digital-metals/leases/capability", asyncHandler(goldLease.customerCapability));
+appRouter.post(
+  "/digital-metals/leases/quote",
+  requireGoldLease(),
+  validate({ body: goldLeaseQuoteBody }),
+  idempotent,
+  asyncHandler(goldLease.customerQuote),
+);
+appRouter.post(
+  "/digital-metals/leases",
+  requireGoldLease(),
+  validate({ body: goldLeaseCustomerCreateBody }),
+  idempotent,
+  asyncHandler(goldLease.customerCreate),
+);
+appRouter.get(
+  "/digital-metals/leases",
+  requireGoldLease({ allowExisting: true }),
+  validate({ query: goldLeaseCustomerListQuery }),
+  asyncHandler(goldLease.customerList),
+);
+appRouter.get(
+  "/digital-metals/leases/:leaseId",
+  requireGoldLease({ allowExisting: true }),
+  asyncHandler(goldLease.customerGet),
+);
+appRouter.post(
+  "/digital-metals/leases/:leaseId/close-quote",
+  requireGoldLease({ allowExisting: true }),
+  idempotent,
+  asyncHandler(goldLease.customerCloseQuote),
+);
+appRouter.post(
+  "/digital-metals/leases/:leaseId/close",
+  requireGoldLease({ allowExisting: true }),
+  validate({ body: goldLeaseCloseBody }),
+  idempotent,
+  asyncHandler(goldLease.customerClose),
+);
 appRouter.get("/digital-metals/portfolio", asyncHandler(digitalMetals.customerPortfolio));
 appRouter.get("/digital-metals/passbook", asyncHandler(digitalMetals.customerPassbook));
 appRouter.get("/digital-metals/statements/metal", asyncHandler(digitalMetals.customerMetalStatement));
