@@ -118,6 +118,11 @@ function unsealOrRaw(value) {
   }
 }
 
+/** Decrypts a stored PhonePe secret (plaintext legacy values pass through). */
+export function unsealPhonePeSecret(value) {
+  return unsealOrRaw(value);
+}
+
 export function resolvePhonePeCredentials(tenant) {
   const config = tenant?.integrationSecrets?.phonepe;
   if (!config?.clientId || !config?.clientSecret) return null;

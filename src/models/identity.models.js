@@ -26,6 +26,37 @@ const integrationSecretsSchema = new mongoose.Schema({
     verifiedAt: Date,
     verificationStatus: String,
   },
+  /**
+   * Optional PhonePe merchant per branch, so a branch's online money settles to its own bank.
+   * A row is used for new payments only when verified and active. Rows are paused or retired,
+   * never removed: payments started on an account keep using it for status checks and refunds.
+   * A branch has at most one current (not retired) row.
+   */
+  phonepeBranchAccounts: {
+    type: [new mongoose.Schema({
+      /** Stable id of this merchant account; payments store it in their gatewayAccountKey. */
+      accountId: { type: String, required: true },
+      branchId: { type: String, required: true },
+      provider: { type: String, default: "PHONEPE" },
+      clientId: String,
+      clientSecret: String,
+      clientVersion: Number,
+      credentialVersion: { type: Number, default: 1 },
+      webhookUsername: String,
+      webhookPassword: String,
+      environment: String,
+      verifiedAt: Date,
+      verificationStatus: { type: String, default: "NOT_VERIFIED" },
+      active: { type: Boolean, default: false },
+      activatedAt: Date,
+      pausedAt: Date,
+      /** Set when the branch moved to a different merchant; kept so older payments still resolve. */
+      retiredAt: Date,
+      createdAt: Date,
+      updatedAt: Date,
+    }, { _id: false })],
+    default: undefined,
+  },
   fcm: {
     projectId: String,
     serviceAccountJsonSealed: { type: String, select: false },
@@ -129,8 +160,34 @@ const tenantSchema = new mongoose.Schema({
     // Demo Builder splash config (plan section 4.1). Unused by live tenants.
     splashBackgroundColor: String, splashTagline: String,
     splashEnabled: { type: Boolean, default: true },
+    /** Customer app layout chosen by the shop: DEFAULT or PORTAL. */
+    customerAppDesign: { type: String, enum: ["DEFAULT", "PORTAL"], default: "DEFAULT" },
+    /** Shown on the customer app's store card (redemption, handover, help). */
+    storeHours: String, storeMapUrl: String, whatsappNumber: String,
     /** Bumped on any branding change so clients can invalidate cached branding/CSS vars. */
     revision: integerField({ min: 0, default: 1 }),
+  },
+  /**
+   * Admin panel white-labelling, switched on by the platform only (never by the jeweller): the
+   * jeweller admin shows the shop's logo, colours and display name instead of Swarna Grow.
+   */
+  customBranding: {
+    enabled: { type: Boolean, default: false },
+    updatedAt: { type: Date, default: null },
+    updatedBy: { type: String, default: null },
+  },
+  /**
+   * Public Terms & Privacy pages (/legal/{CODE}/terms|privacy). By default both are generated
+   * from the jeweller's operations toggles. The platform (never the jeweller) can switch either
+   * page to the jeweller's own sanitized HTML, which then replaces the template entirely.
+   */
+  legalPages: {
+    termsCustomEnabled: { type: Boolean, default: false },
+    termsHtml: { type: String, default: "" },
+    privacyCustomEnabled: { type: Boolean, default: false },
+    privacyHtml: { type: String, default: "" },
+    updatedAt: { type: Date, default: null },
+    updatedBy: { type: String, default: null },
   },
   // --- Demo Builder (plan section 4.1) ---
   /** True only for a tenant created by Demo Builder provisioning. Never settable through any public/customer/ordinary tenant update schema — only controlled platform provisioning sets this. */
@@ -152,6 +209,14 @@ const tenantSchema = new mongoose.Schema({
     oneActiveSchemePerCustomer: { type: Boolean, default: false },
     customerAppMaintenance: { type: Boolean, default: false },
     reminderConfig: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    /** Emailed data backup at 5:00 AM IST: daily, Mondays (weekly) or the 1st (monthly). */
+    dataBackup: {
+      enabled: { type: Boolean, default: false },
+      recipients: { type: [String], default: undefined },
+      frequency: { type: String, enum: ["DAILY", "WEEKLY", "MONTHLY"], default: "DAILY" },
+      updatedAt: Date,
+      updatedBy: String,
+    },
   },
   operations: { type: tenantOperationsSchema, default: () => ({}) },
   subscription: { type: subscriptionSchema, default: () => ({}) },

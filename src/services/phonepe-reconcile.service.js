@@ -1,7 +1,8 @@
 import { env } from "../config/env.js";
+import { storedGatewayCredentialsOrNull } from "../lib/phonepe-gateway-account.js";
 import { logger } from "../config/logger.js";
 import { LateSuccessDetection, PaymentIntentStatus, PaymentMode, PaymentStatus } from "../constants/enums.js";
-import { phonePeProvider, resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { phonePeProvider } from "../integrations/phonepe.provider.js";
 import { validatePhonePeCompletedIdentifiers } from "../lib/phonepe-completed-identifiers.js";
 import { PhonePeOrderStatusKind, normalizePhonePeOrderStatus } from "../lib/phonepe-order-status.js";
 import { randomToken } from "../lib/crypto.js";
@@ -445,7 +446,7 @@ async function reconcileGatewayPaymentCore(payment, {
   }
 
   const tenant = await Tenant.findById(payment.tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await storedGatewayCredentialsOrNull(tenant, payment, "Payment");
   if (!credentials && env.PROVIDER_MODE !== "mock") {
     const progress = await recordNonTerminalReconcileProgress(
       payment._id,

@@ -425,6 +425,8 @@ const paymentAttemptSchema = new mongoose.Schema(
     providerOrderId: String,
     providerPaymentId: String,
     merchantOrderId: { type: String, trim: true, maxlength: 80 },
+    /** PhonePe account this attempt was started on: "MAIN" or "branch:<branchId>". Absent means MAIN. */
+    gatewayAccountKey: { type: String, trim: true, maxlength: 96 },
     sdkToken: { type: String, trim: true, maxlength: 512 },
     redirectUrl: { type: String, trim: true, maxlength: 2048 },
     creationBodyHash: { type: String, trim: true, maxlength: 64 },

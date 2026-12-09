@@ -1,5 +1,6 @@
 import { GatewayRefundStatus } from "../constants/enums.js";
-import { phonePeProvider, resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { storedGatewayCredentialsOrNull } from "../lib/phonepe-gateway-account.js";
+import { phonePeProvider } from "../integrations/phonepe.provider.js";
 import { ResourceNotFound } from "@phonepe-pg/pg-sdk-node";
 import { errors } from "../lib/app-error.js";
 import { resolveGatewayMerchantOrderIdForPayment } from "../lib/phonepe-gateway-merchant-order-id.js";
@@ -28,7 +29,7 @@ export async function reconcileGatewayRefundRecord({ tenantId, refund }) {
   if (!payment) throw errors.notFound("Payment");
 
   const tenant = await Tenant.findById(tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await storedGatewayCredentialsOrNull(tenant, payment, "Payment");
   if (!credentials) {
     throw errors.business("PAYMENT_GATEWAY_NOT_CONFIGURED", "PhonePe is not configured.");
   }

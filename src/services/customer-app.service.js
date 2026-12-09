@@ -219,9 +219,7 @@ export async function buildHome(auth, tenant, query = {}) {
     ratePerGramPaise: goldRate?.ratePerGramPaise ?? 0,
   });
   const firstName = customer?.name?.trim()?.split(/\s+/)[0] ?? "there";
-  const hour = new Date().getHours();
-  const greetingText =
-    hour < 12 ? `Good morning, ${firstName}` : hour < 17 ? `Good afternoon, ${firstName}` : `Good evening, ${firstName}`;
+  const greetingText = greetingFor(firstName);
   const actionCard = pickActionCard(activeSchemes);
   const passbookNumber = customer?.passbookNumber ?? null;
   const homeSchemeSlice = activeSchemes.slice(0, 6);
@@ -301,6 +299,15 @@ export async function buildHome(auth, tenant, query = {}) {
     emptyState: activeSchemes.length === 0 ? { message: "No active schemes yet.", cta: "Browse plans" } : null,
     cacheTtlSeconds: 60,
   };
+}
+
+/** Morning, afternoon or evening in India time; the server clock may be UTC. */
+export function greetingFor(firstName, now = new Date()) {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format(now),
+  );
+  const part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+  return `Good ${part}, ${firstName}`;
 }
 
 function pickActionCard(schemesList) {
@@ -673,12 +680,13 @@ export async function listPaymentsForApp(req) {
     customerId: req.auth.id,
     status: { $in: ["ACTIVE", "LOCKED", "DEFAULTED"] },
   });
+  const paidThisYear = await paidThisYearSummary(scope);
   if (!result.data.length) {
     return {
       data: [],
       meta: {
         ...result.meta,
-        summary: { totalPaidPaise: 0, successCount: 0, activeSchemeCount },
+        summary: { totalPaidPaise: 0, successCount: 0, activeSchemeCount, ...paidThisYear },
       },
     };
   }
@@ -718,8 +726,28 @@ export async function listPaymentsForApp(req) {
         totalPaidPaise,
         successCount: collectedRows.length,
         activeSchemeCount,
+        ...paidThisYear,
       },
     },
+  };
+}
+
+/** Start of the current calendar year in India (UTC+05:30), as a UTC instant. */
+function startOfIndianYear(now = new Date()) {
+  const istYear = new Date(now.getTime() + 330 * 60_000).getUTCFullYear();
+  return new Date(Date.UTC(istYear, 0, 1) - 330 * 60_000);
+}
+
+/**
+ * Paid-this-year totals across every payment, not just the current page, so the
+ * app's "Paid this year" stays right once the list is paged.
+ */
+async function paidThisYearSummary(scope, now = new Date()) {
+  const rows = await Payment.find({ ...scope, paidAt: { $gte: startOfIndianYear(now) } }).lean();
+  const collected = rows.filter(isAllocatedBusinessPayment);
+  return {
+    paidThisYearPaise: collected.reduce((sum, row) => sum + netAmountPaiseFromDoc(row), 0),
+    paidThisYearCount: collected.length,
   };
 }
 
@@ -739,7 +767,10 @@ export async function getPaymentForApp(req) {
 
 export async function listNotifications(auth) {
   const limit = Number(auth.limit) || 50;
-  const rows = await Message.find({ tenantId: auth.tenantId, customerId: auth.id })
+  // Optional cursor for "Load older": items created before this time.
+  const before = auth.before ? new Date(auth.before) : null;
+  const olderThan = before && !Number.isNaN(before.getTime()) ? { createdAt: { $lt: before } } : {};
+  const rows = await Message.find({ tenantId: auth.tenantId, customerId: auth.id, ...olderThan })
     .sort({ createdAt: -1 })
     .limit(Math.min(limit * 3, 150))
     .lean();
@@ -777,9 +808,12 @@ export async function listNotifications(auth) {
       : [],
   ]);
   const ctx = buildNotificationContext({ payments, schemes });
+  const oldest = deduped.length ? deduped[deduped.length - 1].createdAt : null;
   return {
     items: deduped.map((row) => mapNotification(row, ctx)),
     unreadCount,
+    /** Pass as `before` to load older items; null when there may be no more. */
+    nextBefore: rows.length >= Math.min(limit * 3, 150) || deduped.length >= limit ? oldest : null,
   };
 }
 

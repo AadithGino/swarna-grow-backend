@@ -1,10 +1,10 @@
 import { AlertType, PaymentMode, PaymentStatus } from "../constants/enums.js";
+import { storedGatewayCredentialsOrNull } from "../lib/phonepe-gateway-account.js";
 import { AppError, errors } from "../lib/app-error.js";
 import { upsertOperationalAlert } from "../lib/operational-alert.js";
 import { Payment, Tenant } from "../models/index.js";
 import { claimPaymentForReconcile, reconcileGatewayPayment, resolveMerchantOrderIdForPayment } from "./phonepe-reconcile.service.js";
 import { randomToken } from "../lib/crypto.js";
-import { resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
 
 function normalizePollResult(payment, reconcileResult = {}) {
   return {
@@ -48,7 +48,7 @@ export async function pollPaymentGatewayStatus(req) {
   }
 
   const tenant = await Tenant.findById(payment.tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await storedGatewayCredentialsOrNull(tenant, payment, "Payment");
   if (!credentials) {
     throw errors.business("PAYMENT_GATEWAY_NOT_CONFIGURED", "PhonePe is not configured for this tenant.");
   }

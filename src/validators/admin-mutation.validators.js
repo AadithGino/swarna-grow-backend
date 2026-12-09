@@ -42,6 +42,15 @@ export const tenantSettingsBrandingPatchBody = z
     accentColor: z.string().trim().max(32).optional(),
     appDisplayName: z.string().trim().min(2).max(160).optional(),
     displayName: z.string().trim().min(2).max(160).optional(),
+    customerAppDesign: z.enum(["DEFAULT", "PORTAL"]).optional(),
+    storeHours: z.string().trim().max(200).optional(),
+    storeMapUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine((value) => value === "" || /^https:\/\//i.test(value), "Map link must start with https://")
+      .optional(),
+    whatsappNumber: z.string().trim().regex(/^\+?[0-9 ]{0,16}$/, "Enter a phone number").optional(),
   })
   .strict();
 
@@ -171,9 +180,28 @@ export const grievancePriorityBody = z
 export const grievanceStatusBody = z
   .object({
     status: enumSchema(E.GrievanceStatus),
+    resolutionCode: enumSchema(E.GrievanceResolutionCode).optional(),
+    resolutionSummary: z.string().trim().min(1).max(4000).optional(),
     expectedVersion: z.number().int().positive(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.status !== E.GrievanceStatus.RESOLVED) return;
+    if (!value.resolutionCode) {
+      context.addIssue({
+        code: "custom",
+        path: ["resolutionCode"],
+        message: "Choose how this ticket was resolved.",
+      });
+    }
+    if (!value.resolutionSummary) {
+      context.addIssue({
+        code: "custom",
+        path: ["resolutionSummary"],
+        message: "Add a short summary of the resolution.",
+      });
+    }
+  });
 
 export const postSettlementRefundResolveBody = z
   .object({

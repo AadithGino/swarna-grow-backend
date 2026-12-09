@@ -15,6 +15,7 @@ import {
   rollupDailyRegistrationCounts,
 } from "../lib/analytics-period.js";
 import { dateMatch, effectiveScope, fuzzyMongoFilter, searchRegex } from "../lib/query-filters.js";
+import { customerCandidateFilter, parseQuery, rankCustomers } from "../lib/fuzzy-search.js";
 import { today } from "../lib/date.js";
 import { generatedAtIst } from "./report-builders/report-envelope.js";
 import { paymentGoldAccrualDto } from "../lib/payment-gold-dto.js";
@@ -355,6 +356,21 @@ export async function customerAnalytics(req) {
   };
 }
 
+const LIST_SEARCH_CANDIDATES = 500;
+
+/** Ids of customers matching `q` with typo tolerance, or null when the query gives nothing to go on. */
+async function typoTolerantCustomerIds(scope, filters, q) {
+  const terms = parseQuery(q);
+  const candidate = customerCandidateFilter(terms);
+  if (!candidate) return null;
+  const rows = await Customer.find({ ...scope, ...filters, ...candidate })
+    .select("_id name mobile customerNumber passbookNumber email")
+    .limit(LIST_SEARCH_CANDIDATES)
+    .lean();
+  // In a list, keep only reasonably close matches.
+  return rankCustomers(terms, rows, LIST_SEARCH_CANDIDATES).filter((row) => row._score >= 0.6).map((row) => row._id);
+}
+
 export async function listCustomers(req) {
   const filters = {};
   if (req.query.status) filters.status = req.query.status;
@@ -362,19 +378,28 @@ export async function listCustomers(req) {
   const kycStatus = req.query.kycStatus ?? req.query.kyc;
   if (kycStatus) filters["kyc.status"] = kycStatusFilter(kycStatus);
   const q = String(req.query.q ?? "").trim();
+  let cursorFilters = null;
   if (q) {
     const fuzzy = fuzzyMongoFilter(CUSTOMER_LIST_SEARCH_FIELDS, q);
-    if (fuzzy) Object.assign(filters, fuzzy);
-    else {
+    const legacy = fuzzy ?? (() => {
       const pattern = searchRegex(q);
-      if (pattern) {
-        filters.$or = CUSTOMER_LIST_SEARCH_FIELDS.map((field) => ({ [field]: pattern }));
-      }
+      return pattern ? { $or: CUSTOMER_LIST_SEARCH_FIELDS.map((field) => ({ [field]: pattern })) } : null;
+    })();
+    // Typo-tolerant: pick the matching customers (spelling mistakes, sound-alikes, phone digits
+    // with spaces), then page through them in the usual order.
+    const matchedIds = q.length >= 2 ? await typoTolerantCustomerIds(scope, filters, q) : null;
+    if (matchedIds) {
+      // Cursor identity is the search text (not the id list), so paging stays valid.
+      cursorFilters = { ...filters, q };
+      filters.$or = [{ _id: { $in: matchedIds } }, ...(legacy ? [legacy] : [])];
+    } else if (legacy) {
+      Object.assign(filters, legacy);
     }
   }
   const result = await paginate(Customer, {
     scope,
     filters,
+    ...(cursorFilters ? { cursorFilters } : {}),
     cursor: req.query.cursor,
     limit: req.query.limit,
     sort: req.query.sort ?? "createdAt:desc",
@@ -687,12 +712,19 @@ export async function setNominee(req, remove = false) {
     if (remove) {
       customer.nominee = null;
     } else {
-      const { notes, name, relationship, mobile, address } = req.body;
+      const { notes, name, relationship, mobile, address, dateOfBirth, sameAddressAsCustomer } = req.body;
+      // Apps that send the structured fields keep notes apart from the address.
+      // Older apps sent only notes and expected them stored as the address.
+      const structured = dateOfBirth !== undefined || sameAddressAsCustomer !== undefined;
+      const storedAddress = structured ? address : (address ?? notes);
       customer.nominee = {
         name,
         relationship,
         ...(mobile ? { mobile: canonicalMobile(mobile) } : {}),
-        ...((address ?? notes) ? { address: String(address ?? notes).trim() } : {}),
+        ...(storedAddress ? { address: String(storedAddress).trim() } : {}),
+        ...(dateOfBirth ? { dateOfBirth } : {}),
+        ...(sameAddressAsCustomer !== undefined ? { sameAddressAsCustomer: Boolean(sameAddressAsCustomer) } : {}),
+        ...(structured && notes?.trim() ? { notes: notes.trim() } : {}),
       };
     }
     customer.version += 1;

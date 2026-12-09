@@ -240,6 +240,10 @@ export async function getSettingsBrandingForAdmin(req) {
     primaryColor: branding.primaryColor ?? "#730321",
     secondaryColor: branding.accentColor ?? "#C9A227",
     appDisplayName: branding.displayName ?? tenant.displayName ?? tenant.name,
+    customerAppDesign: branding.customerAppDesign ?? "DEFAULT",
+    storeHours: branding.storeHours ?? "",
+    storeMapUrl: branding.storeMapUrl ?? "",
+    whatsappNumber: branding.whatsappNumber ?? "",
     previewUrls: buildBrandingPreviewUrls(tenant),
     audit: { version: tenant.version ?? 1 },
   };
@@ -659,6 +663,10 @@ export async function patchSettingsBranding(req) {
     if (patch.secondaryColor != null) brandingPatch.accentColor = patch.secondaryColor;
     if (patch.displayName != null) brandingPatch.displayName = patch.displayName;
     if (patch.appDisplayName != null) brandingPatch.displayName = patch.appDisplayName;
+    if (patch.customerAppDesign != null) brandingPatch.customerAppDesign = patch.customerAppDesign;
+    if (patch.storeHours != null) brandingPatch.storeHours = patch.storeHours;
+    if (patch.storeMapUrl != null) brandingPatch.storeMapUrl = patch.storeMapUrl;
+    if (patch.whatsappNumber != null) brandingPatch.whatsappNumber = patch.whatsappNumber.replace(/\s/g, "");
     tenant.branding = {
       ...(tenant.branding?.toObject?.() ?? tenant.branding ?? {}),
       ...brandingPatch,

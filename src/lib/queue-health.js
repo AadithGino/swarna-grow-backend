@@ -4,7 +4,7 @@ import { redisReady } from "../config/redis.js";
 import { Message, WebhookEvent } from "../models/index.js";
 import { JobStatus } from "../constants/enums.js";
 
-const MONITORED_QUEUES = ["messages", "webhooks", "outbox", "exports", "scheduler", "payments", "maintenance"];
+const MONITORED_QUEUES = ["messages", "webhooks", "outbox", "exports", "backups", "scheduler", "payments", "maintenance"];
 
 export async function getQueueHealthSnapshot() {
   if (!redisReady()) {

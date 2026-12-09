@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
+import { storedGatewayCredentialsOrNull } from "./phonepe-gateway-account.js";
 import { PhonePeOrderStatusKind, normalizePhonePeOrderStatus } from "./phonepe-order-status.js";
-import { phonePeProvider, resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { phonePeProvider } from "../integrations/phonepe.provider.js";
 import { Tenant } from "../models/index.js";
 import { resolveMerchantOrderIdForPayment } from "../services/phonepe-reconcile.service.js";
 
@@ -20,7 +21,7 @@ export async function resolvePhonePeExpiryDecision(payment) {
     return { decision: PhonePeExpiryDecision.DEFER, reason: "NO_MERCHANT_ORDER_ID" };
   }
   const tenant = await Tenant.findById(payment.tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await storedGatewayCredentialsOrNull(tenant, payment, "Payment");
   if (!credentials && env.PROVIDER_MODE !== "mock") {
     return { decision: PhonePeExpiryDecision.TRANSIENT_ERROR, reason: "NO_CREDENTIALS" };
   }

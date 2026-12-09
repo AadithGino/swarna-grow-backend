@@ -20,6 +20,8 @@ export const gatewaySettlementUploadBody = z.object({
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   contentType: z.enum(["CSV", "JSON"]).optional(),
   sourceFileName: z.string().trim().max(200).optional(),
+  /** Which PhonePe account the statement is from; omitted means the main account. */
+  gatewayAccountKey: z.string().trim().min(4).max(96).optional(),
   items: z.array(settlementItem).min(1).max(GATEWAY_SETTLEMENT_MAX_ITEMS),
 }).strict();
 

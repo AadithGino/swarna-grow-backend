@@ -20,3 +20,6 @@ export * from "./assistant.models.js";
 export * from "./enrolment-operation.model.js";
 export * from "./demo.models.js";
 export * from "./ecommerce-scheme-reservation.model.js";
+export * from "./data-backup.models.js";
+export * from "./otp-usage.models.js";
+export * from "./staff-notification.models.js";

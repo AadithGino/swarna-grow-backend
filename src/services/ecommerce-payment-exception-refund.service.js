@@ -1,3 +1,4 @@
+import { storedGatewayCredentialsOrNull } from "../lib/phonepe-gateway-account.js";
 import { reserveCapacityForRefundRetry } from "../lib/ecommerce-refund-allocator.js";
 import { getBookingPaymentHandlers } from "../lib/ecommerce-booking-payment-handlers.js";
 import { claimManualRefund } from "../lib/ecommerce-manual-refund.js";
@@ -24,8 +25,7 @@ import {
 import {
   callbackTypeKey,
   phonePeProvider,
-  resolvePhonePeCredentials,
-} from "../integrations/phonepe.provider.js";
+  } from "../integrations/phonepe.provider.js";
 import {
   ECOMMERCE_OUTBOX_TOPICS,
   enqueueEcommerceOutboxEvent,
@@ -147,7 +147,11 @@ const REFUND_APPLICABLE_EXCEPTIONS = new Set([
 async function callProviderForRefund({ tenantId, refundRow, claimed }) {
   const merchantRefundId = refundRow._id;
   const tenant = await Tenant.findById(tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
+  // Refund through the merchant that captured the payment (a branch account or the main one).
+  const capture = refundRow.paymentAttemptId
+    ? await EcommercePaymentAttempt.findOne({ _id: refundRow.paymentAttemptId, tenantId }).select("gatewayAccountKey").lean()
+    : null;
+  const credentials = await storedGatewayCredentialsOrNull(tenant, capture, "EcommercePaymentAttempt");
   try {
     const provider = await phonePeProvider.initiateRefund({
       merchantRefundId,

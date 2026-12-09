@@ -5,7 +5,16 @@ import { errors } from "../lib/app-error.js";
 import { createId } from "../lib/ids.js";
 import { withTransaction } from "../lib/transaction.js";
 import { escapeCsvCell } from "../lib/csv-formula-escape.js";
-import { Payment, PaymentRefund, SettlementItem, SettlementRun, Tenant } from "../models/index.js";
+import { Branch, Payment, PaymentRefund, SettlementItem, SettlementRun, Tenant } from "../models/index.js";
+import {
+  MAIN_GATEWAY_ACCOUNT_KEY,
+  branchGatewayAccountKey,
+  branchGatewayAccounts,
+  findGatewayAccountById,
+  gatewayAccountKeyFilter,
+  normalizeGatewayAccountKey,
+  parseGatewayAccountKey,
+} from "../lib/phonepe-gateway-account.js";
 import { SettlementRunStatus, SettlementSourceType } from "../models/gateway-settlement.models.js";
 import { GatewayRefundStatus } from "../constants/enums.js";
 import { syncSettlementMismatchesForRun } from "./gateway-settlement-resolution.service.js";
@@ -28,16 +37,24 @@ export async function runDailyGatewaySettlementForTenant({
   businessDate = istBusinessDate(),
   leaseOwner = "scheduler",
   runId: expectedRunId,
+  gatewayAccountKey = MAIN_GATEWAY_ACCOUNT_KEY,
 }) {
   let claimed;
+  let accountKey = normalizeGatewayAccountKey(gatewayAccountKey);
   if (expectedRunId) {
     claimed = await SettlementRun.findOne({ _id: expectedRunId, tenantId, provider: "PHONEPE" });
     if (!claimed) {
       return { outcome: "RUN_NOT_FOUND", runId: expectedRunId };
     }
     businessDate = claimed.businessDate ?? businessDate;
+    accountKey = normalizeGatewayAccountKey(claimed.gatewayAccountKey);
   } else {
-    claimed = await SettlementRun.findOne({ tenantId, businessDate, provider: "PHONEPE" });
+    claimed = await SettlementRun.findOne({
+      tenantId,
+      businessDate,
+      provider: "PHONEPE",
+      gatewayAccountKey: gatewayAccountKeyFilter(accountKey),
+    });
   }
   if (!claimed) {
     claimed = await SettlementRun.create({
@@ -45,6 +62,7 @@ export async function runDailyGatewaySettlementForTenant({
       tenantId,
       businessDate,
       provider: "PHONEPE",
+      gatewayAccountKey: accountKey,
       sourceType: SettlementSourceType.UPLOAD,
       status: SettlementRunStatus.RUNNING,
       startedAt: new Date(),
@@ -70,17 +88,28 @@ export async function runDailyGatewaySettlementForTenant({
 
   const from = new Date(`${businessDate}T00:00:00+05:30`);
   const to = new Date(`${businessDate}T23:59:59.999+05:30`);
+  // Each PhonePe account sends its own statement, so only that account's money is compared.
   const captures = await Payment.find({
     tenantId,
     mode: PaymentMode.ONLINE_GATEWAY,
     status: { $in: [PaymentStatus.SUCCESS, PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REVERSED] },
     paidAt: { $gte: from, $lte: to },
+    gatewayAccountKey: gatewayAccountKeyFilter(accountKey),
   }).select("_id branchId amountPaise refundedAmountPaise providerTransactionId").lean();
-  const refunds = await PaymentRefund.find({
+  const dayRefunds = await PaymentRefund.find({
     tenantId,
     status: GatewayRefundStatus.COMPLETED,
     completedAt: { $gte: from, $lte: to },
   }).select("_id paymentId amountPaise providerRefundId").lean();
+  const refundPaymentIds = [...new Set(dayRefunds.map((row) => row.paymentId).filter(Boolean))];
+  const accountPaymentIds = refundPaymentIds.length
+    ? new Set((await Payment.find({
+      tenantId,
+      _id: { $in: refundPaymentIds },
+      gatewayAccountKey: gatewayAccountKeyFilter(accountKey),
+    }).select("_id").lean()).map((row) => row._id))
+    : new Set();
+  const refunds = dayRefunds.filter((row) => accountPaymentIds.has(row.paymentId));
 
   const expectedCapturePaise = captures.reduce(
     (sum, row) => sum + row.amountPaise - (row.refundedAmountPaise ?? 0),
@@ -106,8 +135,10 @@ export async function runDailyGatewaySettlementForTenant({
       type: AlertType.GATEWAY_SETTLEMENT_MISSING,
       entityId: `${claimed._id}:${businessDate}`,
       title: "PhonePe settlement statement missing",
-      message: `No settlement upload exists for business date ${businessDate}.`,
-      metadata: { businessDate },
+      message: accountKey === MAIN_GATEWAY_ACCOUNT_KEY
+        ? `No settlement upload exists for business date ${businessDate}.`
+        : `No settlement upload exists for business date ${businessDate} on a branch PhonePe account.`,
+      metadata: { businessDate, gatewayAccountKey: accountKey },
     });
     return { outcome: "MISSING_STATEMENT", runId: claimed._id };
   }
@@ -172,10 +203,10 @@ export async function runDailyGatewaySettlementForTenant({
       entityId: claimed._id,
       title: "PhonePe settlement mismatch",
       message: "Uploaded settlement totals or line items did not match gateway captures/refunds.",
-      metadata: { businessDate, mismatchCount: mismatches.length },
+      metadata: { businessDate, mismatchCount: mismatches.length, gatewayAccountKey: accountKey },
     });
   }
-  return { outcome: status, runId: claimed._id, mismatches: mismatches.length };
+  return { outcome: status, runId: claimed._id, mismatches: mismatches.length, gatewayAccountKey: accountKey };
 }
 
 function safeSourceFileName(name) {
@@ -215,11 +246,18 @@ export async function uploadGatewaySettlementStatement(req) {
     }
   }
   const sourceFileName = safeSourceFileName(req.body.sourceFileName);
-  const checksum = checksumPayload({ businessDate, rows, sourceFileName });
+  const accountKey = await assertTenantGatewayAccountKey(req.auth.tenantId, req.body.gatewayAccountKey);
+  const checksum = checksumPayload({
+    businessDate,
+    rows,
+    sourceFileName,
+    ...(accountKey === MAIN_GATEWAY_ACCOUNT_KEY ? {} : { gatewayAccountKey: accountKey }),
+  });
   let run = await SettlementRun.findOne({
     tenantId: req.auth.tenantId,
     businessDate,
     provider: "PHONEPE",
+    gatewayAccountKey: gatewayAccountKeyFilter(accountKey),
   });
   if (run?.inputChecksum === checksum) {
     const existingItems = await SettlementItem.countDocuments({
@@ -239,6 +277,7 @@ export async function uploadGatewaySettlementStatement(req) {
             tenantId: req.auth.tenantId,
             businessDate,
             provider: "PHONEPE",
+            gatewayAccountKey: accountKey,
             sourceType: SettlementSourceType.UPLOAD,
             status: SettlementRunStatus.PENDING,
             inputChecksum: checksum,
@@ -281,11 +320,47 @@ export async function uploadGatewaySettlementStatement(req) {
       { expected: rows.length, actual: persistedItems },
     );
   }
-  return { runId: run._id, duplicate: false };
+  return { runId: run._id, duplicate: false, gatewayAccountKey: accountKey };
+}
+
+/** A statement can be uploaded for the main account or for any of the tenant's branch accounts. */
+async function assertTenantGatewayAccountKey(tenantId, key) {
+  const accountKey = normalizeGatewayAccountKey(key);
+  if (accountKey === MAIN_GATEWAY_ACCOUNT_KEY) return accountKey;
+  const tenant = await Tenant.findById(tenantId).select("+integrationSecrets").lean();
+  const { accountId, branchId } = parseGatewayAccountKey(accountKey);
+  const row = findGatewayAccountById(tenant, accountId);
+  if (!row || row.branchId !== branchId) {
+    throw errors.business("SETTLEMENT_ACCOUNT_UNKNOWN", "Choose one of this jeweller's PhonePe accounts.");
+  }
+  return accountKey;
+}
+
+/** PhonePe accounts a jeweller can upload statements for (no secrets). */
+export async function listGatewayAccounts(req) {
+  const tenantId = req.auth.tenantId;
+  const tenant = await Tenant.findById(tenantId).select("+integrationSecrets").lean();
+  const rows = branchGatewayAccounts(tenant);
+  const branches = rows.length
+    ? await Branch.find({ tenantId, _id: { $in: [...new Set(rows.map((row) => row.branchId))] } }).select("_id name code").lean()
+    : [];
+  const branchName = new Map(branches.map((row) => [row._id, row.name]));
+  return [
+    { gatewayAccountKey: MAIN_GATEWAY_ACCOUNT_KEY, label: "Main account", branchId: null, branchName: null, current: true },
+    ...rows.map((row) => ({
+      gatewayAccountKey: branchGatewayAccountKey(row),
+      label: `${branchName.get(row.branchId) ?? "Branch"} account${row.retiredAt ? " (old)" : ""}`,
+      branchId: row.branchId,
+      branchName: branchName.get(row.branchId) ?? null,
+      current: !row.retiredAt,
+    })),
+  ];
 }
 
 export async function listSettlementRuns(req) {
-  return SettlementRun.find({ tenantId: req.auth.tenantId })
+  const filter = { tenantId: req.auth.tenantId };
+  if (req.query.gatewayAccountKey) filter.gatewayAccountKey = gatewayAccountKeyFilter(String(req.query.gatewayAccountKey));
+  return SettlementRun.find(filter)
     .sort({ businessDate: -1 })
     .limit(Number(req.query.limit ?? 30))
     .lean();
@@ -301,12 +376,35 @@ export async function getSettlementRun(req) {
   return { ...run, items };
 }
 
+/**
+ * Accounts to check for a day: the main account always (as before), every branch account that is
+ * switched on, and any other account that took money that day (for example one paused today).
+ */
+async function settlementAccountKeysForDay(tenantId, businessDate) {
+  const tenant = await Tenant.findById(tenantId).select("+integrationSecrets").lean();
+  const keys = new Set([MAIN_GATEWAY_ACCOUNT_KEY]);
+  for (const row of branchGatewayAccounts(tenant)) {
+    if (row.active && !row.retiredAt) keys.add(branchGatewayAccountKey(row));
+  }
+  const from = new Date(`${businessDate}T00:00:00+05:30`);
+  const to = new Date(`${businessDate}T23:59:59.999+05:30`);
+  const used = await Payment.distinct("gatewayAccountKey", {
+    tenantId,
+    mode: PaymentMode.ONLINE_GATEWAY,
+    paidAt: { $gte: from, $lte: to },
+  });
+  for (const key of used) if (key) keys.add(normalizeGatewayAccountKey(key));
+  return [...keys];
+}
+
 export async function runDailyGatewaySettlementBatch() {
   const tenants = await Tenant.find({ status: "ACTIVE" }).select("_id").lean();
   let processed = 0;
   for (const tenant of tenants) {
     try {
-      await runDailyGatewaySettlementForTenant({ tenantId: tenant._id });
+      for (const gatewayAccountKey of await settlementAccountKeysForDay(tenant._id, istBusinessDate())) {
+        await runDailyGatewaySettlementForTenant({ tenantId: tenant._id, gatewayAccountKey });
+      }
       processed += 1;
     } catch {
       await upsertOperationalAlert({

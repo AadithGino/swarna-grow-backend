@@ -33,6 +33,7 @@ import { AlertType } from "../constants/enums.js";
 import { validatePhonePeCompletedIdentifiers } from "../lib/phonepe-completed-identifiers.js";
 import { assertLinkedSchemeBacking } from "./ecommerce-scheme-reservation.service.js";
 import { cancelPendingPaymentOrderRow, consumeOrderStockReservationsOnce } from "../lib/ecommerce-order-lifecycle.js";
+import { alertStoreOrderPaid } from "./staff-notifications/staff-alerts.js";
 
 async function recordAttemptEvent({
   tenantId,
@@ -123,7 +124,7 @@ export async function finalizeEcommercePaymentSuccess({
     return { outcome: "AMOUNT_MISMATCH", orderId: attempt.orderId };
   }
 
-  return withTransaction(async (session) => {
+  const finalized = await withTransaction(async (session) => {
     const order = await EcommerceOrder.findOne({
       _id: attempt.orderId,
       tenantId,
@@ -471,8 +472,13 @@ export async function finalizeEcommercePaymentSuccess({
       session,
     });
     await postAssistedOrderCash(session, order, "ECOMMERCE_COUNTER_ORDER");
-    return { outcome: "SUCCESS", orderId: order._id };
+    return { outcome: "SUCCESS", orderId: order._id, orderNumber: order.orderNumber, customerId: order.customerId };
   });
+  // Online (customer-paid) store orders alert staff; counter-collected ones don't.
+  if (finalized?.outcome === "SUCCESS" && attempt.provider !== "COUNTER") {
+    alertStoreOrderPaid({ tenantId, orderId: finalized.orderId, orderNumber: finalized.orderNumber, customerId: finalized.customerId, amountPaise });
+  }
+  return finalized;
 }
 
 export async function finalizeEcommercePaymentTerminalFailure({

@@ -5,6 +5,7 @@ import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import { startWorkerHeartbeat, startWorkerRoleHeartbeat } from "../lib/worker-heartbeat.js";
 import {
+  processDataBackup,
   processExport,
   processMaintenance,
   processMessage,
@@ -30,6 +31,13 @@ const workers = [
   new Worker("webhooks", processWebhook, { ...workerOpts, concurrency: 10 }),
   new Worker("outbox", processOutbox, { ...workerOpts, concurrency: 20 }),
   new Worker("exports", processExport, { ...workerOpts, concurrency: 2 }),
+  // Data backups have their own queue so 5 AM runs never hold up staff report exports.
+  // A big jeweller can take minutes, hence the longer lock.
+  new Worker("backups", processDataBackup, {
+    ...workerOpts,
+    concurrency: env.DATA_BACKUP_CONCURRENCY,
+    lockDuration: 5 * 60_000,
+  }),
   schedulerWorker,
   paymentsWorker,
   new Worker("maintenance", processMaintenance, { ...workerOpts, concurrency: 2 }),

@@ -1,6 +1,7 @@
 import { Tenant } from "../models/index.js";
 import { sendSuccess } from "../lib/response.js";
-import { phonePeProvider, resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { phonePeProvider } from "../integrations/phonepe.provider.js";
+import { webhookCredentialSets } from "../lib/phonepe-gateway-account.js";
 import { getQueue } from "../queues/index.js";
 import { AppError } from "../lib/app-error.js";
 import { phonePeWebhookEventIdentityCandidates } from "../lib/phonepe-webhook-identity.js";
@@ -25,15 +26,31 @@ async function enqueueWebhookJob(event, jobName) {
   );
 }
 
+function verifyWithAnyAccount(raw, authorization, credentialSets, tenantId) {
+  if (!credentialSets.length) {
+    throw new AppError("WEBHOOK_CREDENTIALS_MISSING", "PhonePe webhook username and password are not configured.", 422);
+  }
+  let lastError;
+  for (const credentials of credentialSets) {
+    try {
+      return phonePeProvider.verifyCallback(raw, authorization, credentials, tenantId);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
 export const phonepe = async (req, res) => {
   await assertWebhookTenantReceivable(req.params.tenantId);
   const tenant = await Tenant.findById(req.params.tenantId).select("+integrationSecrets").lean();
   const raw = req.rawBody;
   const authorization = req.headers.authorization ?? req.headers.Authorization;
-  const credentials = resolvePhonePeCredentials(tenant);
+  // Branch merchants share the tenant's webhook URL; accept the login of any of the tenant's accounts.
+  const credentialSets = webhookCredentialSets(tenant);
   let callback;
   try {
-    callback = phonePeProvider.verifyCallback(raw, authorization, credentials, req.params.tenantId);
+    callback = verifyWithAnyAccount(raw, authorization, credentialSets, req.params.tenantId);
   } catch {
     await persistWebhookSignatureFailure({
       tenantId: req.params.tenantId,

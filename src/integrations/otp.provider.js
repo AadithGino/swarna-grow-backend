@@ -17,6 +17,13 @@ import {
 import { Customer } from "../models/index.js";
 import { sendMessageCentralOtp, validateMessageCentralOtp } from "./message-central.client.js";
 import { sendMsg91Otp } from "./msg91.client.js";
+import { OtpSendOutcome } from "../models/otp-usage.models.js";
+import {
+  outcomeForError,
+  payerForPlan,
+  recordOtpSend,
+  recordOtpVerify,
+} from "../services/otp-usage/otp-usage-recorder.js";
 import {
   acquireOtpSendGate,
   budgetKeys,
@@ -559,13 +566,44 @@ async function validateAndClaimSessionLease(params, deps, sessionToken) {
   return { ok: true, validatedAt: r.validatedAt };
 }
 
-export const otpProvider = {
-  async send(params, deps = {}) {
+/** Usage tracking around every send: one OtpEvent per request, whatever the result. */
+async function trackedSend(params, deps = {}) {
+  const trace = {};
+  try {
+    const result = await sendOtp(params, { ...deps, otpTrace: trace });
+    recordOtpSend({
+      params,
+      trace,
+      outcome: trace.reused ? OtpSendOutcome.REUSED : OtpSendOutcome.SENT,
+      otpId: result?.otpId ?? null,
+      request: deps.request,
+    });
+    return result;
+  } catch (error) {
+    recordOtpSend({ params, trace, outcome: outcomeForError(error), error, request: deps.request });
+    throw error;
+  }
+}
+
+/** Usage tracking around verification: marks the send verified, or counts a wrong code. */
+async function trackedValidateAndClaim(params, deps, sessionToken) {
+  const record = params.otpId ? null : await readRecord(challengeKeyFromParams(params)).catch(() => null);
+  const otpId = params.otpId ? String(params.otpId) : record?.otpId ?? null;
+  const result = await validateAndClaimSessionLease(params, deps, sessionToken);
+  recordOtpVerify({ otpId, ok: Boolean(result?.ok) });
+  return result;
+}
+
+async function sendOtp(params, deps = {}) {
     const runtime = runtimeEnv(deps);
     await assertProductionRedisReady(runtime);
 
     const key = challengeKeyFromParams(params);
     const plan = await resolveDeliveryPlan({ tenantId: params.tenantId, runtime }, deps);
+    if (deps.otpTrace) {
+      deps.otpTrace.channel = plan.channel;
+      deps.otpTrace.payer = payerForPlan(plan);
+    }
     const ttl = runtime.OTP_TTL_SECONDS;
     const otpId = randomUUID();
 
@@ -589,6 +627,7 @@ export const otpProvider = {
       countryCode = String(runtime.MSG91_DEFAULT_COUNTRY_CODE ?? "91").replace(/\D/g, "") || "91";
       otpLenForMock = 6;
     }
+    if (deps.otpTrace) deps.otpTrace.countryCode = countryCode;
 
     const existing = await readRecord(key);
 
@@ -691,6 +730,7 @@ export const otpProvider = {
           if (existing?.provider === "message_central" && existing.verificationId) {
             const reuseOtpId = existing.otpId ?? otpId;
             const next = { ...existing, sentAt: Date.now(), otpId: reuseOtpId };
+            if (deps.otpTrace) deps.otpTrace.reused = true;
             if (redisReady()) await writeChallengeJson(getRedis(), key, next, ttl);
             else await writeRecordMemory(key, next, ttl);
             logger.info(
@@ -787,9 +827,12 @@ export const otpProvider = {
       otpLength: 6,
       authCountryCode: countryCode,
     };
-  },
+}
+
+export const otpProvider = {
+  send: trackedSend,
   validate: validateOtp,
-  validateAndClaimSessionLease: validateAndClaimSessionLease,
+  validateAndClaimSessionLease: trackedValidateAndClaim,
   async rollbackValidated(params) {
     const key = challengeKeyFromParams(params);
     const otpId = params.otpId ? String(params.otpId) : "";
@@ -877,7 +920,7 @@ export const otpProvider = {
   },
   async verify(params, deps = {}) {
     const sessionToken = randomUUID();
-    const issued = await validateAndClaimSessionLease(params, deps, sessionToken);
+    const issued = await trackedValidateAndClaim(params, deps, sessionToken);
     if (!issued.ok) return false;
     const consumed = await otpProvider.consume({ ...params, sessionToken }, deps);
     if (consumed.status !== "ok") {

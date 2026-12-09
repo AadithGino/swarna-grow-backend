@@ -14,6 +14,9 @@ export const adminWorkspace = async (req, res) =>
 export const customerCapability = async (req, res) =>
   sendSuccess(res, await digitalMetals.getCustomerDigitalMetalsCapability(req));
 
+export const customerTerms = async (req, res) =>
+  sendSuccess(res, await digitalMetals.getCustomerDigitalMetalsTerms(req));
+
 export const adminSettings = async (req, res) =>
   sendSuccess(res, await phase2.getDigitalMetalsSettings(req));
 

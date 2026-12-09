@@ -1,4 +1,5 @@
 import { createId } from "../lib/ids.js";
+import { storedGatewayCredentialsOrNull } from "../lib/phonepe-gateway-account.js";
 import { errors } from "../lib/app-error.js";
 import { withTransaction } from "../lib/transaction.js";
 import {
@@ -11,7 +12,7 @@ import {
   EcommercePaymentAttempt,
   Tenant,
 } from "../models/index.js";
-import { phonePeProvider, resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { phonePeProvider } from "../integrations/phonepe.provider.js";
 import {
   claimEcommercePaymentAttemptForReconcile,
   reconcileEcommercePaymentAttempt,
@@ -31,7 +32,7 @@ export async function getAdminPaymentAttemptProviderStatus(req) {
   }).lean();
   if (!attempt) throw errors.notFound("Payment attempt");
   const tenant = await Tenant.findById(req.auth.tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await storedGatewayCredentialsOrNull(tenant, attempt, "EcommercePaymentAttempt");
   const merchantOrderId = attempt.merchantOrderId ?? attempt._id;
   const providerOrderId = attempt.providerOrderId ?? merchantOrderId;
   let providerStatus = null;

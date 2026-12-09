@@ -29,6 +29,7 @@ export function errorHandler(error, req, res, _next) {
       || details.blockingIntentIds
       || Array.isArray(details.blockers)
       || details.current
+      || details.removedAt !== undefined
     ) {
       // Structured app errors (tenant pickers, payment quotes, checkout readiness, etc.)
     } else {

@@ -3,6 +3,7 @@ import * as scheme from "../controllers/scheme.controller.js";
 import * as payment from "../controllers/payment.controller.js";
 import * as operations from "../controllers/operations.controller.js";
 import * as analytics from "../controllers/analytics.controller.js";
+import * as usageReports from "../controllers/usage-reports.controller.js";
 import { errors } from "../lib/app-error.js";
 import {
   AuditEntityType,
@@ -258,6 +259,15 @@ adminSchemeRouter.get(
     }),
   ),
 );
+// Online (PhonePe) payment report: attempts, success rate, failure reasons, by source and account.
+adminSchemeRouter.get(
+  "/payments/online-summary",
+  ...guarded(
+    Permission.REPORT_READ,
+    validate({ query: usageReports.onlinePaymentsQuery }),
+    asyncHandler(usageReports.onlinePayments),
+  ),
+);
 adminSchemeRouter.get(
   "/payments/late-success",
   ...guarded(
@@ -384,6 +394,14 @@ adminSchemeRouter.get(
   })),
 );
 adminSchemeRouter.get(
+  "/gateway/accounts",
+  ...guarded(Permission.PAYMENT_READ, asyncHandler(async (req, res) => {
+    const { listGatewayAccounts } = await import("../services/gateway-settlement.service.js");
+    const { sendSuccess } = await import("../lib/response.js");
+    return sendSuccess(res, await listGatewayAccounts(req));
+  })),
+);
+adminSchemeRouter.get(
   "/gateway/settlement-runs/:runId",
   ...guarded(Permission.PAYMENT_READ, asyncHandler(async (req, res) => {
     const { getSettlementRun } = await import("../services/gateway-settlement.service.js");
@@ -455,6 +473,7 @@ adminSchemeRouter.post(
       tenantId: req.auth.tenantId,
       businessDate: run.businessDate,
       leaseOwner: req.auth.id,
+      runId: run._id,
     }));
   })),
 );

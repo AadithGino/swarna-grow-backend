@@ -33,4 +33,6 @@ export const schedulerRepeatableJobs = [
   job(QueueKind.PAYMENTS, "digital-metals-payment-reconcile", { every: 120_000 }, "digital-metals-payment-reconcile"),
   job(QueueKind.MAINTENANCE, "digital-metals-outbox-dispatch", { every: 60_000 }, "digital-metals-outbox-dispatch"),
   job(QueueKind.SCHEDULER, "gateway-settlement-daily", { pattern: "35 0 * * *", tz: "Asia/Kolkata" }, "gateway-settlement"),
+  // Emailed data backups: daily, Mondays (weekly) or the 1st (monthly), at 5:00 AM IST.
+  job(QueueKind.SCHEDULER, "data-backup-daily", { pattern: "0 5 * * *", tz: "Asia/Kolkata" }, "data-backup-enqueue"),
 ];

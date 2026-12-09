@@ -10,6 +10,7 @@ import { now } from "../lib/date.js";
 import { dateMatch, effectiveScope } from "../lib/query-filters.js";
 import { cashPaymentBranchMatch } from "../lib/payment-scope.js";
 import { branchDto, loadBranchMap, loadUserMap, userDto } from "../lib/relation-maps.js";
+import { alertCashHandoverSubmitted } from "./staff-notifications/staff-alerts.js";
 import {
   netCollectionStatusFilter,
   paymentFinancialHistoryStatusFilter,
@@ -352,7 +353,7 @@ export async function lockCashStaffCustody(session, { tenantId, branchId, staffI
 }
 
 export async function createHandover(req, initiator) {
-  return withTransaction(async (session) => {
+  const created = await withTransaction(async (session) => {
     const { tenantId, staffId, branchId } = await resolveHandoverContext(req, initiator, session);
     await lockCashStaffCustody(session, { tenantId, branchId, staffId });
     const balance = await cashBalance({ tenantId, branchId, staffId }, session);
@@ -377,6 +378,13 @@ export async function createHandover(req, initiator) {
     const auditEventId = await writeAudit({ req, action: "CASH_HANDOVER_CREATED", entityType: AuditEntityType.CASH_HANDOVER, entityId: row._id, after: row.toObject(), session });
     return { ...row.toObject(), auditEventId, balance: afterBalance };
   });
+  // Staff handing cash in from the field app: tell whoever accepts handovers.
+  if (initiator === "STAFF") {
+    void User.findById(created.staffId).select("name").lean()
+      .then((staff) => alertCashHandoverSubmitted(created, staff?.name))
+      .catch(() => alertCashHandoverSubmitted(created, null));
+  }
+  return created;
 }
 export async function settleHandover(req, action) {
   return withTransaction(async (session) => {

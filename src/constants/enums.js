@@ -265,6 +265,10 @@ export const GrievanceCategory = makeEnum(
   "WHATSAPP",
   "STAFF_SERVICE",
   "ACCOUNT_DELETION",
+  /** Customer app: questions about digital gold buys, sales and redemptions. */
+  "DIGITAL_GOLD",
+  /** Customer app: questions about a jewellery shop order. */
+  "SHOP_ORDER",
   "OTHER",
 );
 export const GrievancePriority = makeEnum("LOW", "NORMAL", "HIGH", "URGENT");
@@ -274,6 +278,12 @@ export const GrievanceStatus = makeEnum(
   "WAITING_FOR_CUSTOMER",
   "RESOLVED",
   "CLOSED",
+);
+export const GrievanceResolutionCode = makeEnum(
+  "PAYMENT_POSTED",
+  "RECEIPT_REISSUED",
+  "EXPLAINED_TO_CUSTOMER",
+  "OTHER",
 );
 export const GrievanceMessageType = makeEnum(
   "PUBLIC_REPLY",

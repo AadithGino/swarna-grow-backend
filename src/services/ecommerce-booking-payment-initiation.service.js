@@ -5,7 +5,7 @@ import { assertEcommerceOperational } from "../lib/ecommerce-access.js";
 import { tenantForEcommerceCheckout } from "../lib/ecommerce-checkout-tenant.js";
 import { assertCustomerPaymentAllowed } from "../lib/ecommerce-checkout-capability.js";
 import { assertBookingPaymentsEnabled } from "../lib/ecommerce-booking-flags.js";
-import { resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { gatewayCredentialsForStoreAttempt, storeGatewayBranchId } from "../lib/phonepe-gateway-account.js";
 import { initiatePhonePeCustomerCheckout } from "../lib/phonepe-customer-checkout-init.js";
 import {
   mapPhonePeCustomerCheckoutResponse,
@@ -124,7 +124,14 @@ export async function startBookingAttemptCheckout({
     );
   }
 
-  const credentials = resolvePhonePeCredentials(await tenantForEcommerceCheckout(tenantId));
+  // A booking is collected at its pickup branch, so its money goes to that branch's account when it has one.
+  const pickupBranchId = booking?.pickupBranchId
+    ?? (booking?._id ? (await EcommerceBooking.findOne({ _id: booking._id, tenantId }).select("pickupBranchId").lean())?.pickupBranchId : null);
+  const credentials = await gatewayCredentialsForStoreAttempt(
+    await tenantForEcommerceCheckout(tenantId),
+    claimed,
+    storeGatewayBranchId({ pickupBranchId }),
+  );
   try {
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: claimed.merchantOrderId ?? claimed._id,

@@ -11,6 +11,7 @@ GET /admin/assistant/conversations/:id/messages
 GET /admin/audit-events
 GET /admin/branches
 GET /admin/branches/:branchId
+GET /admin/branding/theme
 GET /admin/cash/handovers
 GET /admin/cash/handovers/:handoverId
 GET /admin/cash/handovers/:handoverId/audit-events
@@ -99,6 +100,7 @@ GET /admin/ecommerce/store-status
 GET /admin/ecommerce/tax-settings
 GET /admin/exports
 GET /admin/exports/:exportId
+GET /admin/gateway/accounts
 GET /admin/gold-lease/customers/:customerId
 GET /admin/gold-lease/leases
 GET /admin/gold-lease/leases/:leaseId
@@ -113,6 +115,7 @@ GET /admin/grievances/:grievanceId
 GET /admin/grievances/:grievanceId/audit-events
 GET /admin/maturities
 GET /admin/maturities/calendar
+GET /admin/notifications
 GET /admin/overdues
 GET /admin/payment-links
 GET /admin/payments
@@ -122,6 +125,7 @@ GET /admin/payments/:paymentId/passbook-image
 GET /admin/payments/:paymentId/receipt
 GET /admin/payments/late-success
 GET /admin/payments/needing-attention
+GET /admin/payments/online-summary
 GET /admin/payments/pending
 GET /admin/redemptions
 GET /admin/redemptions/:redemptionId
@@ -140,7 +144,11 @@ GET /admin/schemes/:schemeId/payable-range
 GET /admin/schemes/:schemeId/payment-intents
 GET /admin/schemes/:schemeId/settlement-preview
 GET /admin/settings/branding
+GET /admin/settings/data-backup
+GET /admin/settings/data-backup/runs
 GET /admin/settings/operations
+GET /admin/settings/otp-usage
+GET /admin/settings/otp-usage/events
 GET /admin/settings/profile
 GET /admin/staff
 GET /admin/staff/:staffId
@@ -222,6 +230,8 @@ GET /platform/dashboard/summary
 GET /platform/digital-metals/hedge-health
 GET /platform/digital-metals/operations/summary
 GET /platform/error-logs
+GET /platform/reports/online-payments
+GET /platform/reports/otp-usage
 GET /platform/subscription-plans
 GET /platform/subscription-plans/:planId
 GET /platform/tenants
@@ -229,9 +239,13 @@ GET /platform/tenants/:tenantId
 GET /platform/tenants/:tenantId/digital-metals
 GET /platform/tenants/:tenantId/flags
 GET /platform/tenants/:tenantId/invoices
+GET /platform/tenants/:tenantId/online-payments
+GET /platform/tenants/:tenantId/otp-usage
+GET /platform/tenants/:tenantId/otp-usage/events
 GET /platform/tenants/:tenantId/usage
 GET /platform/webhook-failures
 GET /public/app-config
+GET /public/backups/:code
 GET /public/pay/:linkToken
 GET /public/signup/:signupId/status
 GET /public/signup/check-availability
@@ -282,6 +296,7 @@ PATCH /app/digital-metals/delivery-addresses/:addressId
 PATCH /app/profile
 PATCH /platform/subscription-plans/:planId
 PATCH /platform/tenants/:tenantId
+PATCH /platform/tenants/:tenantId/integrations/payment-gateway/branches/:branchId
 PATCH /platform/tenants/:tenantId/subscription/limits
 PATCH /staff/customers/:customerId
 POST /admin/alerts/:alertId/dismiss
@@ -393,6 +408,8 @@ POST /admin/grievances/:grievanceId/assign
 POST /admin/grievances/:grievanceId/messages
 POST /admin/grievances/:grievanceId/priority
 POST /admin/grievances/:grievanceId/status
+POST /admin/notifications/:notificationId/read
+POST /admin/notifications/read-all
 POST /admin/payment-links
 POST /admin/payment-links/:linkId/cancel
 POST /admin/payments
@@ -411,6 +428,9 @@ POST /admin/schemes/:schemeId/recompute
 POST /admin/schemes/:schemeId/redeem
 POST /admin/schemes/enrol
 POST /admin/schemes/enrol/validate
+POST /admin/settings/data-backup/run-now
+POST /admin/settings/data-backup/runs/:runId/download
+POST /admin/settings/data-backup/runs/:runId/revoke-link
 POST /admin/staff
 POST /admin/staff/:staffId/activate
 POST /admin/staff/:staffId/deactivate
@@ -473,6 +493,7 @@ POST /platform/tenants/:tenantId/digital-metals/terms/publish
 POST /platform/tenants/:tenantId/go-live
 POST /platform/tenants/:tenantId/gold-lease
 POST /platform/tenants/:tenantId/integrations/message-central/verify
+POST /platform/tenants/:tenantId/integrations/payment-gateway/branches/:branchId/verify
 POST /platform/tenants/:tenantId/integrations/payment-gateway/verify
 POST /platform/tenants/:tenantId/invoices
 POST /platform/tenants/:tenantId/owner-credentials
@@ -485,6 +506,7 @@ POST /platform/webhook-failures/:id/retry
 POST /public/auth/otp/request
 POST /public/auth/otp/verify
 POST /public/auth/set-password
+POST /public/backups/:code/download
 POST /public/pay/:linkToken/initiate
 POST /public/signup/:signupId/payment/initiate
 POST /public/signup/:signupId/select-plan
@@ -504,9 +526,15 @@ PUT /admin/customers/:customerId/kyc
 PUT /admin/customers/:customerId/nominee
 PUT /admin/ecommerce/booking-policy-assignments
 PUT /admin/ecommerce/tax-settings
+PUT /admin/settings/data-backup
 PUT /app/profile/kyc
+PUT /platform/tenants/:tenantId/custom-branding
 PUT /platform/tenants/:tenantId/flags
 PUT /platform/tenants/:tenantId/integrations/message-central
 PUT /platform/tenants/:tenantId/integrations/payment-gateway
+PUT /platform/tenants/:tenantId/integrations/payment-gateway/branches/:branchId
 PUT /staff/customers/:customerId/kyc
 PUT /staff/customers/:customerId/nominee
+GET /public/legal/:tenantCode/:kind
+GET /platform/tenants/:tenantId/legal-pages
+PUT /platform/tenants/:tenantId/legal-pages

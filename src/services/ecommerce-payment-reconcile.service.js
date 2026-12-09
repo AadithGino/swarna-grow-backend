@@ -1,4 +1,5 @@
 import { withTransaction } from "../lib/transaction.js";
+import { storedGatewayCredentialsOrNull } from "../lib/phonepe-gateway-account.js";
 import { checkoutReconcileFilter } from "../lib/checkout-reconcile-filter.js";
 import { upsertOperationalAlert } from "../lib/operational-alert.js";
 import { AlertType } from "../constants/enums.js";
@@ -7,7 +8,7 @@ import { logger } from "../config/logger.js";
 import {
   EcommercePaymentAttemptOperationalStatus,
 } from "../constants/enums.js";
-import { isPhonePeOrderNotFound, phonePeProvider, resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { isPhonePeOrderNotFound, phonePeProvider } from "../integrations/phonepe.provider.js";
 import { randomToken } from "../lib/crypto.js";
 import { validatePhonePeCompletedIdentifiers } from "../lib/phonepe-completed-identifiers.js";
 import { IDENTITY_CHANGED, attemptIdentity } from "../lib/ecommerce-payment-identity.js";
@@ -118,7 +119,7 @@ export async function reconcileEcommercePaymentAttempt(attemptRow, { at = new Da
     await recordReconcileProgress(attemptRow, { leaseOwner, at, outcome: "TENANT_MISSING" });
     return { outcome: "TENANT_MISSING" };
   }
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await storedGatewayCredentialsOrNull(tenant, attemptRow, "EcommercePaymentAttempt");
   const merchantOrderId = attemptRow.merchantOrderId ?? attemptRow._id;
   // The answer below is about this identity; finalizers refuse to apply it to any other.
   const expectedIdentity = attemptIdentity(attemptRow);

@@ -558,6 +558,8 @@ export function mapCustomerSchemeDetail(raw) {
   const redemptionUi = {
     eligible: raw.status === "MATURED" && !redemptionBlocker,
     status: pending?.status ?? raw.completedRedemption?.status ?? "NOT_ELIGIBLE",
+    /** Open request's id, else the completed one's; the app needs it for the handover screen. */
+    redemptionId: pending?.id ?? raw.completedRedemption?.id ?? null,
     preferredModes: allowedRedemptionModes.map((mode) => ({
       mode,
       label: REDEMPTION_MODE_LABELS[mode] ?? String(mode).replaceAll("_", " ").toLowerCase(),
@@ -780,6 +782,8 @@ export function mapHomeSchemeCard(scheme, extras = {}) {
     nextActionLabel,
     nextActionAmount: nextActionAmount ?? undefined,
     canPay,
+    /** Exact flag when the scheme carries presentation actions; otherwise matured means redeemable. */
+    canRedeem: typeof scheme.actions?.canRedeem === "boolean" ? scheme.actions.canRedeem : scheme.status === "MATURED",
     benefitLabel: oneTime ? planBenefitLabel(plan) : benefitLabel(plan),
     recentPayments: extras.recentPayments ?? undefined,
     shopBalanceSummary: extras.shopBalanceSummary ?? undefined,

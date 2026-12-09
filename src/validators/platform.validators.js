@@ -5,10 +5,12 @@ import {
   platformDigitalMetalsTaxApproveBody,
   platformDigitalMetalsTermsBody,
 } from "./digital-metals.validators.js";
+import { platformLegalPagesBody } from "./legal-pages.validators.js";
 
 const enumSchema = (enumeration) => z.enum(Object.values(enumeration));
 const id = z.string().trim().min(4).max(80);
 const tenantIdParam = z.object({ tenantId: id });
+const tenantBranchParams = z.object({ tenantId: id, branchId: id });
 const planIdParam = z.object({ planId: id });
 const invoiceIdParam = z.object({ invoiceId: id });
 
@@ -138,6 +140,18 @@ export const platformPhonePeIntegrationBody = z.object({
   environment: z.enum(["SANDBOX", "PRODUCTION"]).optional(),
 }).strict();
 
+/** Branch PhonePe merchant. Secrets are write-only; omit them to keep the stored values. */
+export const platformBranchPhonePeIntegrationBody = z.object({
+  clientId: z.string().trim().min(4).max(120),
+  clientSecret: z.string().trim().min(8).max(512).optional(),
+  clientVersion: z.coerce.number().int().min(1).max(99).optional(),
+  webhookUsername: z.string().trim().min(2).max(120).optional(),
+  webhookPassword: z.string().trim().min(4).max(512).optional(),
+  environment: z.enum(["SANDBOX", "PRODUCTION"]).optional(),
+}).strict();
+
+export const platformBranchPhonePeStatusBody = z.object({ active: z.boolean() }).strict();
+
 export const platformFcmIntegrationBody = z.object({
   projectId: z.string().trim().min(4).max(120),
   clientEmail: z.string().email(),
@@ -225,6 +239,8 @@ export const platformFlagsBody = z.object({
   flags: z.record(z.string(), z.boolean()),
 }).strict();
 
+export const platformCustomBrandingBody = z.object({ enabled: z.boolean() }).strict();
+
 export const platformWebhookRetryBody = z.object({}).strict();
 
 export const platformLogoutBody = z.object({}).strict();
@@ -242,6 +258,9 @@ export const platformRouteValidators = {
   "POST /tenants/:tenantId/reactivate": { params: tenantIdParam, body: platformTenantActionBody },
   "PUT /tenants/:tenantId/integrations/payment-gateway": { params: tenantIdParam, body: platformPhonePeIntegrationBody },
   "POST /tenants/:tenantId/integrations/payment-gateway/verify": { params: tenantIdParam, body: z.object({}).strict() },
+  "PUT /tenants/:tenantId/integrations/payment-gateway/branches/:branchId": { params: tenantBranchParams, body: platformBranchPhonePeIntegrationBody },
+  "POST /tenants/:tenantId/integrations/payment-gateway/branches/:branchId/verify": { params: tenantBranchParams, body: z.object({}).strict() },
+  "PATCH /tenants/:tenantId/integrations/payment-gateway/branches/:branchId": { params: tenantBranchParams, body: platformBranchPhonePeStatusBody },
   "PUT /tenants/:tenantId/integrations/fcm": { params: tenantIdParam, body: platformFcmIntegrationBody },
   "PUT /tenants/:tenantId/integrations/message-central": { params: tenantIdParam, body: platformMessageCentralIntegrationBody },
   "POST /tenants/:tenantId/integrations/message-central/verify": { params: tenantIdParam, body: platformMessageCentralVerifyBody },
@@ -264,6 +283,8 @@ export const platformRouteValidators = {
   "POST /tenants/:tenantId/invoices": { params: tenantIdParam, body: platformInvoiceCreateBody },
   "POST /invoices/:invoiceId/mark-paid": { params: invoiceIdParam, body: platformMarkInvoicePaidBody },
   "PUT /tenants/:tenantId/flags": { params: tenantIdParam, body: platformFlagsBody },
+  "PUT /tenants/:tenantId/custom-branding": { params: tenantIdParam, body: platformCustomBrandingBody },
+  "PUT /tenants/:tenantId/legal-pages": { params: tenantIdParam, body: platformLegalPagesBody },
   "POST /webhook-failures/:id/retry": { params: webhookRetryParam, body: platformWebhookRetryBody },
   "PUT /app-config": { body: platformAppConfigBody },
 };

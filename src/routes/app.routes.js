@@ -161,7 +161,10 @@ appRouter.put(
     req.scope = { tenantId: req.auth.tenantId };
     const customers = await import("../services/customer.service.js");
     const customerAppSvc = await import("../services/customer-app.service.js");
-    await customers.updateKyc(req, false);
+    const saved = await customers.updateKyc(req, false);
+    // Bell + live alert for staff who verify KYC.
+    const { alertKycSubmitted } = await import("../services/staff-notifications/staff-alerts.js");
+    alertKycSubmitted({ tenantId: req.auth.tenantId, branchId: saved?.branchId ?? null, customerId: req.auth.id, name: saved?.name });
     return sendSuccess(res, await customerAppSvc.getAppProfile(req.auth, req.tenant));
   }),
 );
@@ -365,6 +368,7 @@ appRouter.get("/gold-rate/history", asyncHandler(async (req, res) => {
 }));
 
 appRouter.get("/digital-metals/capability", asyncHandler(digitalMetals.customerCapability));
+appRouter.get("/digital-metals/terms", asyncHandler(digitalMetals.customerTerms));
 /* Gold Lease (custom module): lock part of the gold wallet for a fixed term; monthly bonus credited by the jeweller. */
 appRouter.get("/digital-metals/leases/capability", asyncHandler(goldLease.customerCapability));
 appRouter.post(

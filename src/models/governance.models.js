@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { AuditActorType, AuditEntityType, GrievanceCategory, GrievanceMessageType, GrievancePriority, GrievanceRelatedEntityType, GrievanceStatus, IdempotencyState, JobStatus, WebhookProvider } from "../constants/enums.js";
+import { AuditActorType, AuditEntityType, GrievanceCategory, GrievanceMessageType, GrievancePriority, GrievanceRelatedEntityType, GrievanceResolutionCode, GrievanceStatus, IdempotencyState, JobStatus, WebhookProvider } from "../constants/enums.js";
 import { baseOptions, branchField, enumField, immutablePlugin, stringId, tenantField, versionField } from "./schema-helpers.js";
 
 const auditEventSchema = new mongoose.Schema({
@@ -12,7 +12,7 @@ const grievanceMessageSchema = new mongoose.Schema({ _id: stringId("gvm"), type:
 const grievanceSchema = new mongoose.Schema({
   _id: stringId("grv"), tenantId: tenantField, branchId: branchField, customerId: { type: String, required: true, index: true }, ticketNumber: { type: String, required: true }, category: enumField(GrievanceCategory, { required: true }), priority: enumField(GrievancePriority, { default: GrievancePriority.NORMAL }), status: enumField(GrievanceStatus, { default: GrievanceStatus.OPEN }),
   subject: { type: String, required: true }, description: { type: String, required: true }, relatedEntity: { type: enumField(GrievanceRelatedEntityType), id: String }, attachmentUploadIds: [String], assigneeId: String,
-  firstResponseDueAt: { type: Date, required: true }, firstResponseAt: Date, resolvedAt: Date, closedAt: Date, messages: { type: [grievanceMessageSchema], default: [] }, version: versionField,
+  firstResponseDueAt: { type: Date, required: true }, firstResponseAt: Date, resolvedAt: Date, closedAt: Date, resolutionCode: enumField(GrievanceResolutionCode), resolutionSummary: { type: String, maxlength: 4000 }, messages: { type: [grievanceMessageSchema], default: [] }, version: versionField,
 }, baseOptions);
 grievanceSchema.index({ tenantId: 1, ticketNumber: 1 }, { unique: true }); grievanceSchema.index({ tenantId: 1, branchId: 1, status: 1, priority: 1, createdAt: -1 });
 grievanceSchema.index({ status: 1, resolvedAt: 1, _id: 1 });

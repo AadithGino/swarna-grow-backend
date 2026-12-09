@@ -41,6 +41,8 @@ import {
 } from "../lib/subscription-provision.js";
 import { PLATFORM_TEMPLATE_DEFINITIONS, getTemplateDefinition } from "../constants/template-registry.js";
 import { auditPlatformMutation } from "../lib/platform-audit.js";
+import { customBrandingSummaryWithLogo } from "./custom-branding.service.js";
+import { branchGatewayAccountSummaries } from "./platform-branch-gateway.service.js";
 
 export const DEFAULT_APP_CONFIG = Object.freeze({
   android: {
@@ -433,6 +435,7 @@ export async function tenantDetail(id) {
       allowAfterGoLive: playStoreReviewOtpAllowAfterGoLive(env),
     },
     branding: tenant.branding ?? {},
+    customBranding: await customBrandingSummaryWithLogo(tenant),
     settings: { ...tenant.settings, ...tenant.operations },
     subscription: {
       ...subscriptionSummaryForTenant(tenant),
@@ -463,6 +466,7 @@ export async function tenantDetail(id) {
         verificationStatus: secrets?.integrationSecrets?.phonepe?.verificationStatus
           ?? (secrets?.integrationSecrets?.phonepe?.verifiedAt ? "VERIFIED" : "NOT_VERIFIED"),
       },
+      branchPaymentAccounts: branchGatewayAccountSummaries(secrets, branches),
       messageCentral: {
         configured: Boolean(
           secrets?.integrationSecrets?.messageCentral?.customerId

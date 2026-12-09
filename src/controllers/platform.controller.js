@@ -1,4 +1,7 @@
+import * as branchGateway from "../services/platform-branch-gateway.service.js";
 import { sendList, sendSuccess } from "../lib/response.js";
+import { setCustomBranding } from "../services/custom-branding.service.js";
+import { getLegalPagesForPlatform, setLegalPagesForPlatform } from "../services/legal-pages.service.js";
 import * as platform from "../services/platform.service.js";
 
 export const tenants = async (req, res) => sendList(res, await platform.listTenants(req));
@@ -18,12 +21,21 @@ export const updateTenant = async (req, res) => sendSuccess(res, await platform.
 export const tenantUsage = async (req, res) => sendSuccess(res, await platform.tenantUsage(req.params.tenantId));
 export const ownerCredentials = async (req, res) => sendSuccess(res, await platform.setOwnerCredentials(req.params.tenantId, req.body, req));
 export const integration = (kind) => async (req, res) => sendSuccess(res, await platform.setIntegration(req.params.tenantId, kind, req.body, req));
+export const saveBranchPaymentAccount = async (req, res) => sendSuccess(res, await branchGateway.saveBranchGatewayAccount(req.params.tenantId, req.params.branchId, req.body, req));
+export const verifyBranchPaymentAccount = async (req, res) => sendSuccess(res, await branchGateway.verifyBranchGatewayAccount(req.params.tenantId, req.params.branchId, req));
+export const setBranchPaymentAccountActive = async (req, res) => sendSuccess(res, await branchGateway.setBranchGatewayAccountActive(req.params.tenantId, req.params.branchId, req.body.active, req));
 export const verifyIntegration = (kind) => async (req, res) => sendSuccess(res, await platform.verifyIntegration(req.params.tenantId, kind, req.body, req));
 export const tenantTemplates = async (req, res) => sendSuccess(res, await platform.listTenantTemplates(req.params.tenantId));
 export const deleteTenantTemplate = async (req, res) => sendSuccess(res, await platform.deleteTenantTemplate(req.params.tenantId, req.params.messageType, req));
 export const testTenantTemplate = async (req, res) => sendSuccess(res, await platform.testTenantTemplate(req.params.tenantId, req.params.messageType, req.body), {}, 202);
 export const subscriptionAction = (action) => async (req, res) => sendSuccess(res, await platform.changeSubscription(req.params.tenantId, action, req.body, req));
 export const flags = (write = false) => async (req, res) => sendSuccess(res, await platform.tenantFlags(req.params.tenantId, write ? req.body.flags : undefined, write ? req : undefined));
+export const customBranding = async (req, res) =>
+  sendSuccess(res, await setCustomBranding(req.params.tenantId, req.body.enabled, req));
+export const legalPages = (write = false) => async (req, res) =>
+  sendSuccess(res, write
+    ? await setLegalPagesForPlatform(req.params.tenantId, req.body, req)
+    : await getLegalPagesForPlatform(req.params.tenantId));
 export const invoices = async (req, res) => sendSuccess(res, await platform.listInvoices(req.params.tenantId));
 export const markInvoicePaid = async (req, res) => sendSuccess(res, await platform.markInvoicePaid(req.params.invoiceId, req.body, req));
 export const webhookFailures = async (req, res) => sendList(res, await platform.webhookFailures(req));

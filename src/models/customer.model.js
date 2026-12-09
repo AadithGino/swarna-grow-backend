@@ -1,3 +1,4 @@
+import { CUSTOMER_SEARCH_KEY_FIELDS, customerSearchKeys } from "../lib/fuzzy-search.js";
 import mongoose from "mongoose";
 import {
   CustomerStatus,
@@ -34,6 +35,12 @@ const nomineeSchema = new mongoose.Schema(
     relationship: enumField(NomineeRelationship, { required: true }),
     mobile: String,
     address: String,
+    /** YYYY-MM-DD; the app used to pack this into `address`. */
+    dateOfBirth: String,
+    /** True when the nominee lives at the customer's address. */
+    sameAddressAsCustomer: Boolean,
+    /** Free-text note for the branch, kept apart from the address. */
+    notes: String,
   },
   { _id: false },
 );
@@ -85,9 +92,51 @@ const customerSchema = new mongoose.Schema(
       },
     },
     version: versionField,
+    /** Typo-tolerant search keys (words, sound keys, digits). Kept in sync by the hooks below. */
+    searchKeys: { type: [String], select: false, default: undefined },
   },
   baseOptions,
 );
+
+/* ---- keep searchKeys in sync with name / mobile / numbers / email ---- */
+const touchesSearchFields = (update) => {
+  if (!update) return false;
+  const sets = [update, update.$set, update.$setOnInsert, update.$unset].filter(Boolean);
+  return sets.some((part) => CUSTOMER_SEARCH_KEY_FIELDS.some((field) => Object.prototype.hasOwnProperty.call(part, field)));
+};
+customerSchema.pre("save", function setSearchKeys(next) {
+  if (this.isNew || CUSTOMER_SEARCH_KEY_FIELDS.some((field) => this.isModified(field))) {
+    this.searchKeys = customerSearchKeys(this);
+  }
+  next();
+});
+customerSchema.pre("insertMany", function setManySearchKeys(next, docs) {
+  for (const doc of Array.isArray(docs) ? docs : [docs]) {
+    if (doc && typeof doc === "object") doc.searchKeys = customerSearchKeys(doc);
+  }
+  next();
+});
+async function refreshSearchKeysAfterUpdate(query) {
+  if (!touchesSearchFields(query.getUpdate())) return;
+  const session = query.getOptions()?.session ?? null;
+  const rows = await query.model
+    .find(query.getFilter())
+    .select(CUSTOMER_SEARCH_KEY_FIELDS.join(" "))
+    .limit(500)
+    .session(session)
+    .lean();
+  if (!rows.length) return;
+  await query.model.bulkWrite(
+    rows.map((row) => ({ updateOne: { filter: { _id: row._id }, update: { $set: { searchKeys: customerSearchKeys(row) } } } })),
+    { session },
+  );
+}
+for (const op of ["findOneAndUpdate", "updateOne", "updateMany"]) {
+  customerSchema.post(op, async function afterUpdate() {
+    await refreshSearchKeysAfterUpdate(this);
+  });
+}
+
 customerSchema.index({ tenantId: 1, mobile: 1 }, { unique: true });
 customerSchema.index(
   { tenantId: 1, branchId: 1, status: 1 },
@@ -104,6 +153,7 @@ customerSchema.index(
   },
 );
 customerSchema.index({ tenantId: 1, branchId: 1, status: 1, createdAt: -1 });
+customerSchema.index({ tenantId: 1, searchKeys: 1 });
 customerSchema.index({
   tenantId: 1,
   name: "text",

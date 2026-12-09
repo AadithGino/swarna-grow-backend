@@ -1,6 +1,7 @@
 import { Router } from "express";
 import * as auth from "../controllers/auth.controller.js";
 import * as controller from "../controllers/platform.controller.js";
+import * as usageReports from "../controllers/usage-reports.controller.js";
 import { asyncHandler } from "../lib/async-handler.js";
 import { authenticate, requireSubject } from "../middlewares/auth.middleware.js";
 import { idempotent } from "../middlewares/idempotency.middleware.js";
@@ -12,7 +13,9 @@ import {
   platformDigitalMetalsTaxApproveBody,
   platformDigitalMetalsTermsBody,
 } from "../validators/digital-metals.validators.js";
-import { platformCreatePlanBody, platformCreateTenantBody, platformDeprecatePlanBody, platformDigitalMetalsPauseBody, platformFcmIntegrationBody, platformFlagsBody, platformGoldLeaseBody, platformInvoiceCreateBody, platformMarkInvoicePaidBody, platformLogoutBody, platformOwnerCredentialsBody, platformPhonePeIntegrationBody, platformPlayStoreReviewOtpBody, platformProductModulesBody, platformSubscriptionCancelBody, platformSubscriptionChangeBody, platformSubscriptionExtendBody, platformSubscriptionLimitsBody, platformTenantActionBody, platformTenantListQuery, platformUpdatePlanBody, platformUpdateTenantBody, platformWebhookRetryBody, platformMessageCentralIntegrationBody, platformMessageCentralVerifyBody } from "../validators/platform.validators.js";
+import { platformCreatePlanBody, platformCreateTenantBody, platformDeprecatePlanBody, platformDigitalMetalsPauseBody, platformFcmIntegrationBody, platformFlagsBody,
+  platformCustomBrandingBody, platformGoldLeaseBody, platformInvoiceCreateBody, platformMarkInvoicePaidBody, platformLogoutBody, platformOwnerCredentialsBody, platformPhonePeIntegrationBody, platformBranchPhonePeIntegrationBody, platformBranchPhonePeStatusBody, platformPlayStoreReviewOtpBody, platformProductModulesBody, platformSubscriptionCancelBody, platformSubscriptionChangeBody, platformSubscriptionExtendBody, platformSubscriptionLimitsBody, platformTenantActionBody, platformTenantListQuery, platformUpdatePlanBody, platformUpdateTenantBody, platformWebhookRetryBody, platformMessageCentralIntegrationBody, platformMessageCentralVerifyBody } from "../validators/platform.validators.js";
+import { platformLegalPagesBody } from "../validators/legal-pages.validators.js";
 import { loginRateLimit } from "../middlewares/security.middleware.js";
 import { z } from "zod";
 import * as demoController from "../controllers/demo.controller.js";
@@ -56,12 +59,22 @@ platformRouter.post("/tenants", validate({ body: platformCreateTenantBody }), id
 platformRouter.get("/tenants/:tenantId", tenantIdParam, asyncHandler(controller.tenant));
 platformRouter.patch("/tenants/:tenantId", tenantIdParam, validate({ body: platformUpdateTenantBody }), idempotent, asyncHandler(controller.updateTenant));
 platformRouter.get("/tenants/:tenantId/usage", tenantIdParam, asyncHandler(controller.tenantUsage));
+// Online payments and OTP usage: across all jewellers, and per jeweller.
+platformRouter.get("/reports/online-payments", validate({ query: usageReports.rangeQuery }), asyncHandler(usageReports.platformOnlinePaymentsOverview));
+platformRouter.get("/reports/otp-usage", validate({ query: usageReports.rangeQuery }), asyncHandler(usageReports.platformOtpOverview));
+platformRouter.get("/tenants/:tenantId/online-payments", tenantIdParam, validate({ query: usageReports.rangeQuery }), asyncHandler(usageReports.platformTenantOnlinePayments));
+platformRouter.get("/tenants/:tenantId/otp-usage", tenantIdParam, validate({ query: usageReports.rangeQuery }), asyncHandler(usageReports.platformTenantOtpUsage));
+platformRouter.get("/tenants/:tenantId/otp-usage/events", tenantIdParam, validate({ query: usageReports.otpEventsQuery }), asyncHandler(usageReports.platformTenantOtpEvents));
 platformRouter.post("/tenants/:tenantId/owner-credentials", tenantIdParam, validate({ body: platformOwnerCredentialsBody }), idempotent, asyncHandler(controller.ownerCredentials));
 platformRouter.post("/tenants/:tenantId/go-live", tenantIdParam, validate({ body: platformTenantActionBody }), idempotent, asyncHandler(controller.tenantAction("go-live")));
 platformRouter.post("/tenants/:tenantId/suspend", tenantIdParam, validate({ body: platformTenantActionBody }), idempotent, asyncHandler(controller.tenantAction("suspend")));
 platformRouter.post("/tenants/:tenantId/reactivate", tenantIdParam, validate({ body: platformTenantActionBody }), idempotent, asyncHandler(controller.tenantAction("reactivate")));
 platformRouter.put("/tenants/:tenantId/integrations/payment-gateway", tenantIdParam, validate({ body: platformPhonePeIntegrationBody }), idempotent, asyncHandler(controller.integration("phonepe")));
 platformRouter.post("/tenants/:tenantId/integrations/payment-gateway/verify", tenantIdParam, validate({ body: z.object({}).strict() }), idempotent, asyncHandler(controller.verifyIntegration("phonepe")));
+const tenantBranchParams = validate({ params: z.object({ tenantId: z.string().min(4).max(80), branchId: z.string().min(4).max(80) }) });
+platformRouter.put("/tenants/:tenantId/integrations/payment-gateway/branches/:branchId", tenantBranchParams, validate({ body: platformBranchPhonePeIntegrationBody }), idempotent, asyncHandler(controller.saveBranchPaymentAccount));
+platformRouter.post("/tenants/:tenantId/integrations/payment-gateway/branches/:branchId/verify", tenantBranchParams, validate({ body: z.object({}).strict() }), idempotent, asyncHandler(controller.verifyBranchPaymentAccount));
+platformRouter.patch("/tenants/:tenantId/integrations/payment-gateway/branches/:branchId", tenantBranchParams, validate({ body: platformBranchPhonePeStatusBody }), idempotent, asyncHandler(controller.setBranchPaymentAccountActive));
 platformRouter.put("/tenants/:tenantId/integrations/fcm", tenantIdParam, validate({ body: platformFcmIntegrationBody }), idempotent, asyncHandler(controller.integration("fcm")));
 platformRouter.put("/tenants/:tenantId/integrations/message-central", tenantIdParam, validate({ body: platformMessageCentralIntegrationBody }), idempotent, asyncHandler(controller.integration("messageCentral")));
 platformRouter.post("/tenants/:tenantId/integrations/message-central/verify", tenantIdParam, validate({ body: platformMessageCentralVerifyBody }), idempotent, asyncHandler(controller.verifyIntegration("messageCentral")));
@@ -121,6 +134,11 @@ platformRouter.get("/tenants/:tenantId/invoices", tenantIdParam, asyncHandler(co
 platformRouter.post("/invoices/:invoiceId/mark-paid", invoiceIdParam, validate({ body: platformMarkInvoicePaidBody }), idempotent, asyncHandler(controller.markInvoicePaid));
 platformRouter.get("/tenants/:tenantId/flags", tenantIdParam, asyncHandler(controller.flags(false)));
 platformRouter.put("/tenants/:tenantId/flags", tenantIdParam, validate({ body: platformFlagsBody }), idempotent, asyncHandler(controller.flags(true)));
+// Admin panel white-labelling (shop logo, colours, name instead of Swarna Grow).
+platformRouter.put("/tenants/:tenantId/custom-branding", tenantIdParam, validate({ body: platformCustomBrandingBody }), idempotent, asyncHandler(controller.customBranding));
+// Public Terms & Privacy pages: template by default, or the jeweller's own HTML.
+platformRouter.get("/tenants/:tenantId/legal-pages", tenantIdParam, asyncHandler(controller.legalPages(false)));
+platformRouter.put("/tenants/:tenantId/legal-pages", tenantIdParam, validate({ body: platformLegalPagesBody }), idempotent, asyncHandler(controller.legalPages(true)));
 platformRouter.get("/app-config", asyncHandler(controller.appConfig(false)));
 platformRouter.put("/app-config", idempotent, validate({ body: platformAppConfigBody }), asyncHandler(controller.appConfig(true)));
 platformRouter.get("/digital-metals/hedge-health", asyncHandler(controller.digitalMetalsHedgeHealth));

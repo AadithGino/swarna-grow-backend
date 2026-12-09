@@ -115,7 +115,7 @@ export const paymentLinkStatus = async (req, res) =>
   sendSuccess(res, await customerApp.authenticatedLinkStatus(req.auth, req.params.linkId));
 
 export const notifications = async (req, res) =>
-  sendSuccess(res, await customerApp.listNotifications({ ...req.auth, limit: req.query.limit }));
+  sendSuccess(res, await customerApp.listNotifications({ ...req.auth, limit: req.query.limit, before: req.query.before }));
 
 export const fixedSchemePay = async (req, res) => {
   const scheme = await Scheme.findOne({

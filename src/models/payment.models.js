@@ -39,6 +39,8 @@ const paymentSchema = new mongoose.Schema(
     providerTransactionId: String,
     /** Immutable PhonePe merchantOrderId sent at gateway initiation (not provider order / txn id). */
     gatewayMerchantOrderId: String,
+    /** PhonePe account that took this payment: "MAIN" or "branch:<branchId>". Absent on older rows means MAIN. */
+    gatewayAccountKey: { type: String, trim: true, maxlength: 96 },
     providerPayload: mongoose.Schema.Types.Mixed,
     paidAt: { type: Date, default: Date.now },
     reversedAt: Date,
@@ -84,6 +86,13 @@ paymentSchema.index(
   },
 );
 paymentSchema.index({ tenantId: 1, branchId: 1, paidAt: -1 });
+// Admin search by the PhonePe order id we sent.
+paymentSchema.index(
+  { tenantId: 1, gatewayMerchantOrderId: 1 },
+  { partialFilterExpression: { gatewayMerchantOrderId: { $type: "string" } } },
+);
+// Online payment reports: by mode and time.
+paymentSchema.index({ tenantId: 1, mode: 1, createdAt: -1 });
 paymentSchema.index({ tenantId: 1, customerId: 1, paidAt: -1 });
 
 const paymentLinkSchema = new mongoose.Schema(
@@ -105,6 +114,8 @@ const paymentLinkSchema = new mongoose.Schema(
     paymentId: String,
     initiationClaimToken: String,
     initiationClaimExpiresAt: Date,
+    /** PhonePe account chosen when this link's checkout was first started; reused on retry. */
+    gatewayAccountKey: { type: String, trim: true, maxlength: 96 },
     createdBy: String,
   },
   baseOptions,

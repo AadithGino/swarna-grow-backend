@@ -1,8 +1,18 @@
+import { z } from "zod";
+import * as dataBackup from "../controllers/data-backup.controller.js";
+import * as usageReports from "../controllers/usage-reports.controller.js";
+import { dataBackupRunParams, dataBackupSettingsBody } from "../validators/data-backup.validators.js";
 import { Router } from "express";
 import * as controller from "../controllers/operations.controller.js";
 import * as upload from "../controllers/upload.controller.js";
 import { presignUpload } from "../services/upload.service.js";
 import { sendSuccess } from "../lib/response.js";
+import { adminBrandingTheme } from "../services/custom-branding.service.js";
+import {
+  listStaffNotifications,
+  markAllStaffNotificationsRead,
+  markStaffNotificationRead,
+} from "../services/staff-notifications/staff-notification.service.js";
 import { asyncHandler } from "../lib/async-handler.js";
 import { idempotent } from "../middlewares/idempotency.middleware.js";
 import { validate } from "../middlewares/validation.middleware.js";
@@ -55,6 +65,45 @@ adminConfigRouter.patch(
     idempotent,
     asyncHandler(controller.patchSettingsOperations),
   ),
+);
+// Emailed data backups (Settings → Data backup). Changing them or downloading needs settings.write.
+adminConfigRouter.get("/settings/data-backup", ...guarded(Permission.SETTINGS_READ, asyncHandler(dataBackup.getSettings)));
+// Admin panel theme: the shop's logo, colours and name when the platform has turned custom branding
+// on; `{ enabled: false }` otherwise. Any signed-in staff member (it styles their own panel).
+adminConfigRouter.get("/branding/theme", asyncHandler(async (req, res) => {
+  sendSuccess(res, await adminBrandingTheme(req.auth.tenantId));
+}));
+const notificationIdParam = z.object({ notificationId: z.string().min(4).max(80) });
+// Staff notifications (the admin bell): only alerts this staff member may see.
+adminConfigRouter.get("/notifications", asyncHandler(async (req, res) => {
+  const page = await listStaffNotifications(req.auth, { cursor: req.query.cursor, limit: req.query.limit });
+  sendSuccess(res, page.data, page.meta);
+}));
+adminConfigRouter.post("/notifications/read-all", asyncHandler(async (req, res) => {
+  sendSuccess(res, await markAllStaffNotificationsRead(req.auth));
+}));
+adminConfigRouter.post("/notifications/:notificationId/read", validate({ params: notificationIdParam }), asyncHandler(async (req, res) => {
+  sendSuccess(res, await markStaffNotificationRead(req.auth, req.params.notificationId));
+}));
+// OTP usage: counts per day/purpose, and recent OTPs (masked numbers, searchable by number).
+adminConfigRouter.get("/settings/otp-usage", ...guarded(Permission.SETTINGS_READ, validate({ query: usageReports.rangeQuery }), asyncHandler(usageReports.otpUsage)));
+adminConfigRouter.get("/settings/otp-usage/events", ...guarded(Permission.SETTINGS_READ, validate({ query: usageReports.otpEventsQuery }), asyncHandler(usageReports.otpEvents)));
+adminConfigRouter.put(
+  "/settings/data-backup",
+  ...guarded(Permission.SETTINGS_WRITE, validate({ body: dataBackupSettingsBody }), idempotent, asyncHandler(dataBackup.putSettings)),
+);
+adminConfigRouter.post(
+  "/settings/data-backup/run-now",
+  ...guarded(Permission.SETTINGS_WRITE, validate({ body: z.object({}).strict() }), idempotent, asyncHandler(dataBackup.runNow)),
+);
+adminConfigRouter.get("/settings/data-backup/runs", ...guarded(Permission.SETTINGS_READ, asyncHandler(dataBackup.listRuns)));
+adminConfigRouter.post(
+  "/settings/data-backup/runs/:runId/download",
+  ...guarded(Permission.SETTINGS_WRITE, validate({ params: dataBackupRunParams, body: z.object({}).strict() }), asyncHandler(dataBackup.download)),
+);
+adminConfigRouter.post(
+  "/settings/data-backup/runs/:runId/revoke-link",
+  ...guarded(Permission.SETTINGS_WRITE, validate({ params: dataBackupRunParams, body: z.object({}).strict() }), idempotent, asyncHandler(dataBackup.revokeLink)),
 );
 adminConfigRouter.get("/branches", ...guarded(Permission.BRANCH_READ, asyncHandler(controller.branches)));
 adminConfigRouter.post(

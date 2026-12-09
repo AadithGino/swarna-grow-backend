@@ -275,6 +275,9 @@ export const nomineeBody = z.object({
   relationship: enumSchema(E.NomineeRelationship),
   mobile: mobile.optional(),
   address: z.string().max(1000).optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional(),
+  sameAddressAsCustomer: z.boolean().optional(),
+  notes: z.string().max(1000).optional(),
   expectedVersion: z.number().int().positive(),
 });
 export const nomineeVersionBody = z.object({

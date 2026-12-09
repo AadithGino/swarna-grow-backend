@@ -1,4 +1,5 @@
 import { createId } from "../lib/ids.js";
+import { gatewayCredentialsForStoreAttempt, storeGatewayBranchId } from "../lib/phonepe-gateway-account.js";
 import { errors, AppError } from "../lib/app-error.js";
 import { withTransaction } from "../lib/transaction.js";
 import { assertEcommerceOperational } from "../lib/ecommerce-access.js";
@@ -13,7 +14,6 @@ import { assertLinkedSchemeBacking } from "./ecommerce-scheme-reservation.servic
 import { assertOrderPaymentBoundary } from "../lib/ecommerce-order-payment-boundary.js";
 import { EcommercePaymentAttemptOperationalStatus } from "../constants/enums.js";
 import { hashIdempotencyBody } from "./idempotency.service.js";
-import { resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
 import {
   initiatePhonePeCustomerCheckout,
   readCheckoutChannel,
@@ -180,7 +180,7 @@ async function initiateProviderForAttempt(
   }
 
   const tenant = await tenantForEcommerceCheckout(tenantId);
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await gatewayCredentialsForStoreAttempt(tenant, claimed, storeGatewayBranchId(order));
   try {
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: claimed.merchantOrderId ?? claimed._id,

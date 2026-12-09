@@ -1,4 +1,6 @@
 import fs from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import {
   DeleteObjectCommand,
@@ -10,6 +12,7 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "../config/env.js";
 import { AppError } from "../lib/app-error.js";
+import { logger } from "../config/logger.js";
 
 const MOCK_ROOT = path.join(process.cwd(), ".mock-storage");
 
@@ -74,10 +77,18 @@ export const storageProvider = {
       { expiresIn: 900 },
     );
   },
-  async presignDownload(objectKey) {
+  /** Short-lived GET link. `fileName` makes browsers save it as a download with that name. */
+  async presignDownload(objectKey, { fileName } = {}) {
     if (env.PROVIDER_MODE === "mock") return `http://localhost:${env.PORT}/mock-storage/${encodeURIComponent(objectKey)}`;
     assertLiveStorageConfigured();
-    return getSignedUrl(client, new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }), { expiresIn: 900 });
+    const disposition = fileName
+      ? `attachment; filename="${String(fileName).replace(/["\\\r\n]/g, "")}"`
+      : undefined;
+    return getSignedUrl(
+      client,
+      new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey, ...(disposition ? { ResponseContentDisposition: disposition } : {}) }),
+      { expiresIn: 900 },
+    );
   },
   async uploadFile({ objectKey, body, contentType = "application/octet-stream", cacheControl }) {
     const payload = Buffer.isBuffer(body) ? body : Buffer.from(body ?? "");
@@ -95,6 +106,50 @@ export const storageProvider = {
       ...(cacheControl ? { CacheControl: cacheControl } : {}),
     }));
     return objectKey;
+  },
+  /** Streams a local file to storage (no full read into memory). */
+  /**
+   * Streams a local file to storage (no full read into memory). `tags` become S3 object tags
+   * (used by lifecycle rules). If the IAM role may not tag objects, the upload is retried
+   * without tags so the file is still stored; the app-side cleanup still applies.
+   */
+  async uploadFileFromPath({ objectKey, filePath, contentType = "application/octet-stream", tags = null }) {
+    if (env.PROVIDER_MODE === "mock") {
+      const { filePath: target } = resolveMockPath(objectKey);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.copyFile(filePath, target);
+      return objectKey;
+    }
+    const { size } = await fs.stat(filePath);
+    const tagging = tags && Object.keys(tags).length ? new URLSearchParams(tags).toString() : null;
+    const put = (withTags) => client.send(new PutObjectCommand({
+      Bucket: env.S3_BUCKET,
+      Key: objectKey,
+      Body: createReadStream(filePath),
+      ContentLength: size,
+      ContentType: contentType,
+      ...(withTags && tagging ? { Tagging: tagging } : {}),
+    }));
+    try {
+      await put(true);
+    } catch (error) {
+      const denied = error?.name === "AccessDenied" || error?.$metadata?.httpStatusCode === 403;
+      if (!tagging || !denied) throw error;
+      logger.warn({ objectKey }, "S3 denied object tags (needs s3:PutObjectTagging); stored without tags");
+      await put(false);
+    }
+    return objectKey;
+  },
+  /** Streams a stored object to a local file. */
+  async downloadObjectToPath(objectKey, filePath) {
+    if (env.PROVIDER_MODE === "mock") {
+      const { filePath: source } = resolveMockPath(objectKey);
+      await fs.copyFile(source, filePath);
+      return filePath;
+    }
+    const response = await client.send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: objectKey }));
+    await pipeline(response.Body, createWriteStream(filePath));
+    return filePath;
   },
   async readObjectBody(objectKey) {
     if (env.PROVIDER_MODE === "mock") {

@@ -167,6 +167,24 @@ test("POST /tenants/:tenantId/reactivate valid acceptance", async () => {
   mark("POST /tenants/:tenantId/reactivate");
 });
 
+test("branch payment account save, verify and switch on valid acceptance", async () => {
+  const token = await seedPlatformAdminToken(app);
+  const { tenant, branch } = await seedTenantContext();
+  const base = `/api/v1/platform/tenants/${tenant._id}/integrations/payment-gateway/branches/${branch._id}`;
+  const saved = await platformRequest(app, token, "PUT", base, {
+    body: { clientId: "branch-client-1", clientSecret: "branch-secret-1", webhookUsername: "bhook", webhookPassword: "bpass1", environment: "SANDBOX" },
+    idempotencyKey: "valid-branch-pg-put",
+  });
+  assert.equal(saved.status, 200);
+  mark("PUT /tenants/:tenantId/integrations/payment-gateway/branches/:branchId");
+  const verified = await platformRequest(app, token, "POST", `${base}/verify`, { body: {}, idempotencyKey: "valid-branch-pg-verify" });
+  assert.equal(verified.status, 200);
+  mark("POST /tenants/:tenantId/integrations/payment-gateway/branches/:branchId/verify");
+  const on = await platformRequest(app, token, "PATCH", base, { body: { active: true }, idempotencyKey: "valid-branch-pg-on" });
+  assert.equal(on.status, 200);
+  mark("PATCH /tenants/:tenantId/integrations/payment-gateway/branches/:branchId");
+});
+
 test("PUT integrations and verify valid acceptance", async () => {
   const token = await seedPlatformAdminToken(app);
   const { tenant } = await seedTenantContext();
@@ -307,6 +325,30 @@ test("PUT /tenants/:tenantId/flags valid acceptance", async () => {
   const audit = await AuditEvent.findOne({ action: "PLATFORM_TENANT_FLAGS_UPDATED", entityId: tenant._id }).lean();
   assert.ok(audit);
   mark("PUT /tenants/:tenantId/flags");
+});
+
+test("PUT /tenants/:tenantId/custom-branding valid acceptance", async () => {
+  const { tenant } = await seedTenantUser();
+  const token = await seedPlatformAdminToken(app);
+  const res = await platformRequest(app, token, "PUT", `/api/v1/platform/tenants/${tenant._id}/custom-branding`, {
+    body: { enabled: true },
+    idempotencyKey: "valid-custom-branding",
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.enabled, true);
+  mark("PUT /tenants/:tenantId/custom-branding");
+});
+
+test("PUT /tenants/:tenantId/legal-pages valid acceptance", async () => {
+  const { tenant } = await seedTenantUser();
+  const token = await seedPlatformAdminToken(app);
+  const res = await platformRequest(app, token, "PUT", `/api/v1/platform/tenants/${tenant._id}/legal-pages`, {
+    body: { terms: { customEnabled: true, customHtml: "<h1>Our terms</h1><p>Shop rules.</p>" } },
+    idempotencyKey: "valid-legal-pages",
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.terms.activeSource, "CUSTOM");
+  mark("PUT /tenants/:tenantId/legal-pages");
 });
 
 test("POST /tenants/:tenantId/product-modules valid acceptance", async () => {

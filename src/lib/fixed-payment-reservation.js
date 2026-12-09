@@ -1,3 +1,4 @@
+import { storedGatewayCredentialsOrNull } from "./phonepe-gateway-account.js";
 import {
   PaymentIntentStatus,
   PaymentMode,
@@ -10,8 +11,7 @@ import {
 } from "./phonepe-order-status.js";
 import {
   phonePeProvider,
-  resolvePhonePeCredentials,
-} from "../integrations/phonepe.provider.js";
+  } from "../integrations/phonepe.provider.js";
 import { assertCollectionAmountsAtRate } from "./collection-schedule.js";
 import { currentGoldRate22K } from "./gold-rate-lookup.js";
 import { today } from "./date.js";
@@ -186,7 +186,6 @@ export async function detachStalePendingFixedHoldsAfterReconcile(
   const { applyTerminalGatewayFailure } =
     await import("../services/gateway-terminal-failure.service.js");
   const tenant = await Tenant.findById(tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
   const now = Date.now();
   let released = 0;
 
@@ -204,6 +203,7 @@ export async function detachStalePendingFixedHoldsAfterReconcile(
     const ageMs = now - started;
     const link = await PaymentLink.findOne({ tenantId, paymentId: payment._id }).select("_id paymentId").lean();
     const merchantOrderId = merchantOrderIdForGatewayPayment(payment, intent, link);
+    const credentials = await storedGatewayCredentialsOrNull(tenant, payment, "Payment");
 
     let shouldFail = false;
     let reason = "CHECKOUT_NOT_COMPLETED";

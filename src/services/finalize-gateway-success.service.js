@@ -7,6 +7,7 @@ import { withTransaction } from "../lib/transaction.js";
 import { Payment, PaymentIntent, PaymentLink, Scheme } from "../models/index.js";
 import { writeAudit } from "./audit.service.js";
 import { recordPayment } from "./payment.service.js";
+import { alertOnlinePaymentReceived } from "./staff-notifications/staff-alerts.js";
 
 export const GatewayFinalizeOutcome = Object.freeze({
   SUCCESS: "SUCCESS",
@@ -261,6 +262,7 @@ export async function finalizeGatewaySuccess({
 
   const payment = await withTransaction(async (session) => {
     let resolvedSource = source;
+    let linkGatewayAccountKey = link?.gatewayAccountKey;
     let freshIntent = null;
     if (intent?._id) {
       freshIntent = await PaymentIntent.findOne({
@@ -279,6 +281,7 @@ export async function finalizeGatewaySuccess({
         .lean();
       if (freshLink) {
         resolvedSource = freshLink;
+        linkGatewayAccountKey = freshLink.gatewayAccountKey ?? linkGatewayAccountKey;
         if (freshLink.paymentIntentId) {
           freshIntent = await PaymentIntent.findOne({
             _id: freshLink.paymentIntentId,
@@ -315,6 +318,8 @@ export async function finalizeGatewaySuccess({
       source: "WEBHOOK",
       actorType: "WEBHOOK",
       existingPaymentId: resolvedPaymentId,
+      // Used only when no pending row exists: the link remembers which merchant took the money.
+      gatewayAccountKey: resolvedSource.gatewayAccountKey ?? linkGatewayAccountKey,
       providerTransactionId: transactionId,
       providerPayload,
       lateSuccess,
@@ -338,5 +343,7 @@ export async function finalizeGatewaySuccess({
     return recorded;
   });
 
+  // Bell + live alert for staff, once the payment is saved (deduped per payment).
+  alertOnlinePaymentReceived(payment?.toObject ? payment.toObject() : payment);
   return { outcome: GatewayFinalizeOutcome.SUCCESS, payment };
 }

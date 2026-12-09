@@ -906,6 +906,12 @@ async function writeRawModelPdf(record, tempFile) {
   return rowCount;
 }
 
+/** `backups` queue: one jeweller's data backup per job. */
+export async function processDataBackup(job) {
+  const { processDataBackupRun } = await import("../services/data-backup/data-backup.service.js");
+  return processDataBackupRun(job.data.runId);
+}
+
 export async function processExport(job) {
   const record = await ExportJob.findById(job.data.exportId);
   if (!record) return;
@@ -1012,6 +1018,10 @@ export async function processScheduler(job) {
   if (job.name === "defaulting") await runDefaultingMaintenance();
   if (job.name === "apply-flexible-locks") await runFlexibleLockMaintenance({ today });
   if (job.name === "grievance-auto-close") await runGrievanceAutoCloseMaintenance(now);
+  if (job.name === "data-backup-enqueue") {
+    const { enqueueDueDataBackups } = await import("../services/data-backup/data-backup.service.js");
+    return enqueueDueDataBackups(now);
+  }
   if (job.name === "gateway-settlement") {
     const { runDailyGatewaySettlementBatch } = await import("../services/gateway-settlement.service.js");
     await runDailyGatewaySettlementBatch();
@@ -1056,6 +1066,9 @@ export async function processMaintenance(job) {
   if (job.name === "export-artifact-cleanup") {
     const { purgeExpiredExportArtifacts } = await import("../services/export-expiry.service.js");
     await purgeExpiredExportArtifacts(now);
+    // Same 2:30 AM run: delete data backup files past their keep period.
+    const { purgeExpiredDataBackups } = await import("../services/data-backup/data-backup.service.js");
+    await purgeExpiredDataBackups(now);
   }
   if (job.name === "ecommerce-quote-expiry") {
     const { runEcommerceQuoteExpiry } = await import("../services/ecommerce-quote-expiry.service.js");

@@ -52,6 +52,14 @@ export function tenantPortalCapabilitiesDto(tenant) {
   };
 }
 
+/** One line for the store card, e.g. "12 MG Road, Kochi, Kerala 682016". */
+function formatTenantAddress(address) {
+  if (!address) return null;
+  const tail = [address.state, address.pincode].filter(Boolean).join(" ");
+  const line = [address.line1, address.city, tail].map((part) => String(part ?? "").trim()).filter(Boolean).join(", ");
+  return line || null;
+}
+
 export function tenantBrandingDto(tenant) {
   if (!tenant) return null;
   const branding = tenant.branding ?? {};
@@ -76,6 +84,11 @@ export function tenantBrandingDto(tenant) {
     authCountryCode: mcVerified ? String(mc.countryCode ?? "91").replace(/\D/g, "") || "91" : "91",
     supportNumber: tenant.supportNumber ?? tenant.mobile ?? null,
     city: tenant.city ?? branding.city ?? null,
+    customerAppDesign: branding.customerAppDesign === "PORTAL" ? "PORTAL" : "DEFAULT",
+    storeAddress: formatTenantAddress(tenant.address),
+    storeHours: branding.storeHours || null,
+    storeMapUrl: branding.storeMapUrl || null,
+    whatsappNumber: branding.whatsappNumber || null,
     ...tenantPortalCapabilitiesDto(tenant),
   };
 }
@@ -379,6 +392,17 @@ export function publicPayPageDto({ link, tenant, customer, scheme, canPay, messa
   };
 }
 
+/** Gold bought by a paid instalment, for the success screen; omitted for cash schemes. */
+function receiptGold(payment) {
+  const mg = Number(payment?.weightMg);
+  if (!Number.isFinite(mg) || mg <= 0) return {};
+  const rate = Number(payment?.ratePerGramPaise);
+  return {
+    goldCreditedMg: Math.round(mg),
+    ...(Number.isFinite(rate) && rate > 0 ? { goldRatePaise: Math.round(rate) } : {}),
+  };
+}
+
 export function paymentPollStatusDto({ link, payment, scheme }) {
   const state = derivePaymentUiState(link, payment);
   return {
@@ -388,7 +412,7 @@ export function paymentPollStatusDto({ link, payment, scheme }) {
     paid: state === "PAID",
     failed: state === "FAILED",
     receipt: payment?.status === "SUCCESS"
-      ? { paymentId: payment._id, receiptNumber: payment.receiptNumber, paidAt: payment.paidAt }
+      ? { paymentId: payment._id, receiptNumber: payment.receiptNumber, paidAt: payment.paidAt, ...receiptGold(payment) }
       : null,
     updatedScheme: scheme ? withId(scheme) : null,
     retryAfterSeconds: state === "PROCESSING" ? 3 : null,
@@ -414,7 +438,7 @@ export function paymentIntentPollDto({ intent, payment, scheme }) {
     paid: state === "PAID",
     failed: state === "FAILED",
     receipt: payment?.status === "SUCCESS"
-      ? { paymentId: payment._id, receiptNumber: payment.receiptNumber, paidAt: payment.paidAt }
+      ? { paymentId: payment._id, receiptNumber: payment.receiptNumber, paidAt: payment.paidAt, ...receiptGold(payment) }
       : null,
     updatedScheme: scheme ? withId(scheme) : null,
     retryAfterSeconds: state === "PROCESSING" ? 3 : null,

@@ -199,6 +199,20 @@ export function parseEnv(source = process.env) {
       S3_CATALOG_PUBLIC_READ: booleanString,
       S3_ACCESS_KEY_ID: z.string().default(""),
       S3_SECRET_ACCESS_KEY: z.string().default(""),
+      /** Outgoing email (data backups). Unset → backups record "email not configured". */
+      SMTP_HOST: z.string().default(""),
+      SMTP_PORT: z.coerce.number().int().positive().default(587),
+      SMTP_SECURE: booleanString,
+      SMTP_USER: z.string().default(""),
+      SMTP_PASS: z.string().default(""),
+      MAIL_FROM: z.string().default(""),
+      MAIL_REPLY_TO: z.string().default(""),
+      /** Admin web app origin; backup emails link to <origin>/backup/<code>. */
+      BACKUP_PAGE_BASE_URL: z.string().default(""),
+      /** Backups built at the same time on the dedicated `backups` worker. */
+      DATA_BACKUP_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
+      /** Platform panel only: estimated cost of an OTP SMS on the platform account, in paise (0 hides it). */
+      OTP_SMS_COST_PAISE: z.coerce.number().int().min(0).max(10_000).default(0),
       FCM_PROJECT_ID: z.string().default(""),
       FCM_SERVICE_ACCOUNT_JSON: z.string().default(""),
       FCM_SHARED_PROJECT_ENABLED: booleanString,

@@ -85,3 +85,25 @@ export function assertTenantOwnsCustomerScope(req, customerRow) {
 }
 
 export { assertCanEnableDigitalMetalsModule };
+
+
+/**
+ * The digital gold terms a customer accepts when buying, selling or redeeming: the
+ * tenant's active published version, with its text. Read-only.
+ */
+export async function getCustomerDigitalMetalsTerms(req) {
+  const version = req.tenant?.operations?.digitalMetalsTermsVersion;
+  if (!version) return { termsVersion: null, contentHash: null, content: "", publishedAt: null };
+  const { DigitalMetalTermsPublication } = await import("../models/digital-metals.models.js");
+  const publication = await DigitalMetalTermsPublication.findOne({
+    tenantId: req.auth.tenantId,
+    termsVersion: version,
+  }).lean();
+  if (!publication) return { termsVersion: version, contentHash: null, content: "", publishedAt: null };
+  return {
+    termsVersion: publication.termsVersion,
+    contentHash: publication.contentHash,
+    content: publication.contentSnapshot,
+    publishedAt: publication.publishedAt,
+  };
+}

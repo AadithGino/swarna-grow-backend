@@ -67,6 +67,8 @@ import {
 import { phonePeSdkWebGatewayUrl } from "../lib/phonepe-gateway-url.js";
 import { nextSchemeLedgerSequence, nextSequence } from "./sequence.service.js";
 import { dateMatch, searchRegex } from "../lib/query-filters.js";
+import { gatewayAccountKeyFilter, parseGatewayAccountKey } from "../lib/phonepe-gateway-account.js";
+import { paymentGatewayDto } from "../lib/payment-gateway-dto.js";
 import {
   agentCollectedPaymentMatch,
   paymentListScope,
@@ -696,13 +698,47 @@ async function nextReceipt(tenantId, session) {
   const number = await nextSequence(tenantId, `receipt:${year}`, session);
   return `RCP-${year}-${String(number).padStart(7, "0")}`;
 }
-async function gatewayCredentials(tenantId) {
-  const tenant = await Tenant.findById(tenantId)
-    .select("+integrationSecrets")
-    .lean();
-  const { resolvePhonePeCredentials } =
-    await import("../integrations/phonepe.provider.js");
-  return resolvePhonePeCredentials(tenant) ?? {};
+/**
+ * PhonePe account for a pending gateway payment. The account is stamped on the payment row
+ * before PhonePe is called, so every later status check and refund asks the same merchant.
+ * A row that already has a key (a reopened or retried checkout) keeps it.
+ */
+async function gatewayCredentialsForPendingPayment(tenantId, paymentId) {
+  const { loadTenantWithGatewaySecrets, accountKeyForBranch, credentialsForAccountKey } =
+    await import("../lib/phonepe-gateway-account.js");
+  const tenant = await loadTenantWithGatewaySecrets(tenantId);
+  let payment = paymentId
+    ? await Payment.findOne({ _id: paymentId, tenantId }).select("branchId gatewayAccountKey").lean()
+    : null;
+  if (payment && !payment.gatewayAccountKey) {
+    await Payment.updateOne(
+      { _id: payment._id, tenantId, gatewayAccountKey: { $in: [null, ""] } },
+      { $set: { gatewayAccountKey: accountKeyForBranch(tenant, payment.branchId) } },
+    );
+    payment = await Payment.findOne({ _id: payment._id, tenantId }).select("branchId gatewayAccountKey").lean();
+  }
+  return credentialsForAccountKey(tenant, payment?.gatewayAccountKey) ?? {};
+}
+
+/**
+ * PhonePe account for a payment link, which has no payment row until PhonePe answers.
+ * The key is saved on the link first (a retry reuses it), and the caller copies it to the payment.
+ */
+async function gatewayAccountForLink(link) {
+  const { loadTenantWithGatewaySecrets, accountKeyForBranch, credentialsForAccountKey } =
+    await import("../lib/phonepe-gateway-account.js");
+  const tenant = await loadTenantWithGatewaySecrets(link.tenantId);
+  let accountKey = link.gatewayAccountKey;
+  if (!accountKey) {
+    accountKey = accountKeyForBranch(tenant, link.branchId);
+    await PaymentLink.updateOne(
+      { _id: link._id, tenantId: link.tenantId, gatewayAccountKey: { $in: [null, ""] } },
+      { $set: { gatewayAccountKey: accountKey } },
+    );
+    const fresh = await PaymentLink.findById(link._id).select("gatewayAccountKey").lean();
+    accountKey = fresh?.gatewayAccountKey ?? accountKey;
+  }
+  return { accountKey, credentials: credentialsForAccountKey(tenant, accountKey) ?? {} };
 }
 
 async function applyPhonePeCheckoutLimitToQuote(quote, tenantId) {
@@ -1025,6 +1061,8 @@ async function recordPaymentInSession(session, req, override) {
       providerPayload: override.providerPayload,
       paidAt: override.paidAt ?? new Date(),
     };
+    if (override.gateway && override.gatewayAccountKey)
+      paymentDoc.gatewayAccountKey = override.gatewayAccountKey;
     if (override.providerTransactionId)
       paymentDoc.providerTransactionId = override.providerTransactionId;
     payment = (await Payment.create([paymentDoc], { session }))[0];
@@ -1184,6 +1222,10 @@ export async function listPayments(req) {
     "collectedBy",
   ])
     if (req.query[key]) filters[key] = req.query[key];
+  // Which PhonePe merchant account took it ("MAIN" also matches older rows with no key).
+  if (req.query.gatewayAccountKey) {
+    filters.gatewayAccountKey = gatewayAccountKeyFilter(String(req.query.gatewayAccountKey));
+  }
   if (req.auth?.role === TenantRole.COLLECTION_AGENT && !filters.collectedBy) {
     Object.assign(filters, await agentCollectedPaymentMatch(req));
   }
@@ -1211,9 +1253,17 @@ export async function listPayments(req) {
     })
       .select("_id")
       .lean();
+    const exactId = String(req.query.q ?? "").trim();
     const searchOr = [
       { receiptNumber: pattern },
       { customerId: { $in: matchedCustomers.map((row) => row._id) } },
+      // PhonePe ids a customer or PhonePe support quotes: exact match (indexed).
+      ...(exactId.length >= 6
+        ? [
+            { providerTransactionId: { $eq: exactId, $type: "string", $gt: "" } },
+            { gatewayMerchantOrderId: { $eq: exactId, $type: "string" } },
+          ]
+        : []),
     ];
     if (filters.$or) {
       filters.$and = [{ $or: filters.$or }, { $or: searchOr }];
@@ -1252,7 +1302,11 @@ async function enrichPaymentRows(tenantId, rows) {
     ...new Set(rows.map((row) => row.schemeId).filter(Boolean)),
   ];
   const branchIds = [
-    ...new Set(rows.map((row) => row.branchId).filter(Boolean)),
+    ...new Set(
+      rows
+        .flatMap((row) => [row.branchId, parseGatewayAccountKey(row.gatewayAccountKey).branchId])
+        .filter(Boolean),
+    ),
   ];
   const staffIds = [
     ...new Set(rows.map((row) => row.collectedBy).filter(Boolean)),
@@ -1271,14 +1325,17 @@ async function enrichPaymentRows(tenantId, rows) {
   ]);
   const customerMap = new Map(customers.map((row) => [row._id, row]));
   const schemeMap = new Map(schemes.map((row) => [row._id, row]));
+  const branchNames = new Map([...branchMap].map(([id, branch]) => [id, branch?.name]));
   return rows.map((row) => {
     const customer = customerMap.get(row.customerId);
     const scheme = schemeMap.get(row.schemeId);
     const collector = staffMap.get(row.collectedBy);
     const netFields = paymentNetMoneyRefs(row);
+    const { providerPayload: _raw, ...rest } = row;
     return {
-      ...row,
+      ...rest,
       ...netFields,
+      gateway: paymentGatewayDto(row, branchNames),
       amount: { amountPaise: netFields.netAmountPaise },
       grossAmount: moneyRef(netFields.grossAmountPaise),
       refundedAmount: moneyRef(netFields.refundedAmountPaise),
@@ -1890,7 +1947,7 @@ export async function initiateProviderForReservedIntent(req, reserved) {
     .lean();
   assertCustomerPaymentsEnabled(tenant);
   assertRedirectUrlAllowed(req.body.redirectUrl, tenant);
-  const credentials = await gatewayCredentials(reserved.tenantId);
+  const credentials = await gatewayCredentialsForPendingPayment(reserved.tenantId, reserved.paymentId);
   const existingPayment = reserved.paymentId
     ? await Payment.findById(reserved.paymentId).select("status providerTransactionId providerPayload").lean()
     : null;
@@ -2169,7 +2226,7 @@ export async function initiatePublicPayment(req) {
   }
   link = claimed;
   try {
-    const credentials = await gatewayCredentials(link.tenantId);
+    const { accountKey: gatewayAccountKey, credentials } = await gatewayAccountForLink(link);
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: link._id,
       amountPaise: link.amountPaise,
@@ -2188,6 +2245,7 @@ export async function initiatePublicPayment(req) {
       customerId: link.customerId,
       receiptNumber: `PENDING-${link._id}`,
       gatewayMerchantOrderId: gatewayMerchantOrderIdForInitiation(link._id),
+      gatewayAccountKey,
       amountPaise: link.amountPaise,
       targetCycle: link.targetCycle,
       mode: PaymentMode.ONLINE_GATEWAY,
@@ -2472,7 +2530,7 @@ export async function createSdkPaymentIntent(req) {
       .lean();
     assertCustomerPaymentsEnabled(tenant);
     assertRedirectUrlAllowed(req.body.redirectUrl, tenant);
-    const credentials = await gatewayCredentials(reserved.tenantId);
+    const credentials = await gatewayCredentialsForPendingPayment(reserved.tenantId, reserved.paymentId);
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: reserved.intent._id,
       amountPaise: reserved.intent.amountPaise,
@@ -2592,7 +2650,7 @@ export async function createFixedSdkPayment(req) {
     );
   }
   try {
-    const credentials = await gatewayCredentials(claimed.tenantId);
+    const { accountKey: gatewayAccountKey, credentials } = await gatewayAccountForLink(claimed);
     const provider = await initiatePhonePeCustomerCheckout({
       merchantOrderId: claimed._id,
       amountPaise: claimed.amountPaise,
@@ -2609,6 +2667,7 @@ export async function createFixedSdkPayment(req) {
       customerId: claimed.customerId,
       receiptNumber: `PENDING-${claimed._id}`,
       gatewayMerchantOrderId: gatewayMerchantOrderIdForInitiation(claimed._id),
+      gatewayAccountKey,
       amountPaise: claimed.amountPaise,
       targetCycle: claimed.targetCycle,
       mode: PaymentMode.ONLINE_GATEWAY,

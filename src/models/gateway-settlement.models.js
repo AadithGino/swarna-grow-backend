@@ -40,6 +40,8 @@ const settlementRunSchema = new mongoose.Schema(
     tenantId: tenantField,
     businessDate: { type: String, required: true },
     provider: { type: String, default: "PHONEPE" },
+    /** PhonePe account whose statement this run checks: "MAIN" or "branch:<branchId>:<accountId>". */
+    gatewayAccountKey: { type: String, default: "MAIN", trim: true, maxlength: 96 },
     sourceType: enumField(SettlementSourceType, { required: true }),
     status: enumField(SettlementRunStatus, { default: SettlementRunStatus.PENDING }),
     expectedCapturePaise: integerField({ default: 0, min: 0 }),
@@ -60,7 +62,9 @@ const settlementRunSchema = new mongoose.Schema(
   },
   baseOptions,
 );
-settlementRunSchema.index({ tenantId: 1, businessDate: 1, provider: 1 }, { unique: true });
+// One run per account per day. Replaces the old (tenantId, businessDate, provider) unique index;
+// scripts/migrate-settlement-run-account-index.js drops that index on existing databases.
+settlementRunSchema.index({ tenantId: 1, businessDate: 1, provider: 1, gatewayAccountKey: 1 }, { unique: true });
 
 const settlementItemSchema = new mongoose.Schema(
   {

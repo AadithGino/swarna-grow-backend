@@ -20,12 +20,19 @@ import { sendSuccess } from "../lib/response.js";
 import { getAppConfig } from "../services/platform.service.js";
 import { requireSignupToken, requireSignupTokenForStatus } from "../middlewares/signup-auth.middleware.js";
 import * as demoController from "../controllers/demo.controller.js";
+import * as dataBackup from "../controllers/data-backup.controller.js";
+import { backupLinkParams } from "../validators/data-backup.validators.js";
 import * as landingDemoController from "../controllers/landing-demo-request.controller.js";
 import { demoExchangeSessionBody, demoPublicIdParam } from "../validators/demo.validators.js";
 import { landingDemoRequestBody } from "../validators/landing-demo.validators.js";
+import { getPublicLegalPage } from "../services/legal-pages.service.js";
+import { publicLegalPageParams } from "../validators/legal-pages.validators.js";
 
 export const publicRouter = Router(); publicRouter.use(publicRateLimit);
 publicRouter.get("/app-config", asyncHandler(async (_req, res) => sendSuccess(res, await getAppConfig())));
+// Backup download page: the emailed link code is the only key (stored hashed; can be turned off).
+publicRouter.get("/backups/:code", loginRateLimit, validate({ params: backupLinkParams }), asyncHandler(dataBackup.publicDetails));
+publicRouter.post("/backups/:code/download", loginRateLimit, validate({ params: backupLinkParams }), asyncHandler(dataBackup.publicDownload));
 publicRouter.post(
   "/landing-demo-requests",
   loginRateLimit,
@@ -51,6 +58,12 @@ publicRouter.get("/pay/:linkToken", asyncHandler(payment.publicLink));
 publicRouter.post("/pay/:linkToken/initiate", validate({ body: publicPaymentInitiateBody }), idempotent, asyncHandler(payment.initiatePublic));
 publicRouter.get("/pay/:linkToken/status", asyncHandler(payment.publicStatus));
 publicRouter.get("/uploads/:uploadId", asyncHandler(upload.publicDownload));
+// Public Terms / Privacy Policy per jeweller (template from operations toggles, or the platform-set custom HTML).
+publicRouter.get("/legal/:tenantCode/:kind", validate({ params: publicLegalPageParams }), asyncHandler(async (req, res) => {
+  const page = await getPublicLegalPage(req.params.tenantCode, req.params.kind);
+  res.set("Cache-Control", "public, max-age=300");
+  return sendSuccess(res, page);
+}));
 
 // --- Demo Builder: public share-link entry (plan section 6.2). No auth — gated by the link's
 // own secret, not a session; demoPublicEntryEnabled()/demoBuilderEnabled() are read inside the

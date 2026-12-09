@@ -1,3 +1,4 @@
+import { storedGatewayCredentialsOrNull } from "../lib/phonepe-gateway-account.js";
 import {
   AuditEntityType,
   AlertType,
@@ -5,7 +6,7 @@ import {
   PaymentMode,
   PaymentStatus,
 } from "../constants/enums.js";
-import { phonePeProvider, resolvePhonePeCredentials } from "../integrations/phonepe.provider.js";
+import { phonePeProvider } from "../integrations/phonepe.provider.js";
 import { classifyRefundInitiationError } from "../lib/gateway-refund-initiation-classifier.js";
 import {
   markRefundPendingReconciliation,
@@ -193,7 +194,7 @@ export async function initiateAdminPaymentRefund(req) {
   }
 
   const tenant = await Tenant.findById(payment.tenantId).select("+integrationSecrets").lean();
-  const credentials = resolvePhonePeCredentials(tenant);
+  const credentials = await storedGatewayCredentialsOrNull(tenant, payment, "Payment");
   if (!credentials) {
     await releaseGatewayRefundReservation({
       tenantId: payment.tenantId,

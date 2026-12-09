@@ -14,6 +14,7 @@ import { paginate } from "../lib/pagination.js";
 import { nextSequence } from "./sequence.service.js";
 import { effectiveScope, searchRegex } from "../lib/query-filters.js";
 import { now } from "../lib/date.js";
+import { alertSupportTicketCreated, alertSupportTicketReply } from "./staff-notifications/staff-alerts.js";
 import {
   branchDto,
   customerDto,
@@ -141,7 +142,7 @@ async function enrichGrievanceDetail(tenantId, row, { forCustomer = false } = {}
   };
 }
 export async function createGrievance(req) {
-  return withTransaction(async (session) => {
+  const created = await withTransaction(async (session) => {
     const { validateGrievanceUploadReferences } = await import("./upload.service.js");
     const { assertGrievanceRelatedEntityForCustomer } = await import("../lib/grievance-related-entity.js");
     const grievanceId = createId("grievance");
@@ -171,6 +172,9 @@ export async function createGrievance(req) {
     const auditEventId = await writeAudit({ req, action: "GRIEVANCE_CREATED", entityType: AuditEntityType.GRIEVANCE, entityId: row._id, after: row.toObject(), session });
     return { ...row.toObject(), auditEventId };
   });
+  // Live alert + bell for staff, after the ticket is saved.
+  if (req.auth?.type === "CUSTOMER") alertSupportTicketCreated(created);
+  return created;
 }
 
 const ACCOUNT_DELETION_SUBJECT = "Delete my account (app profile)";
@@ -348,7 +352,8 @@ export async function getGrievance(req) {
   });
 }
 export async function addGrievanceMessage(req) {
-  return withTransaction(async (session) => {
+  let ticketForAlert = null;
+  const result = await withTransaction(async (session) => {
     const row = await Grievance.findOne({ _id: req.params.grievanceId, ...grievanceScope(req) }).session(session);
     if (!row) throw errors.notFound("Grievance");
     if (req.body.expectedVersion && req.body.expectedVersion !== row.version) {
@@ -387,6 +392,7 @@ export async function addGrievanceMessage(req) {
     }
     row.version += 1;
     await row.save({ session });
+    if (req.auth.type === "CUSTOMER") ticketForAlert = row.toObject();
     const auditEventId = await writeAudit({
       req,
       action: message.type === GrievanceMessageType.INTERNAL_NOTE ? "GRIEVANCE_NOTE_ADDED" : "GRIEVANCE_REPLIED",
@@ -397,6 +403,8 @@ export async function addGrievanceMessage(req) {
     });
     return { message: row.messages.at(-1), version: row.version, status: row.status, auditEventId };
   });
+  if (ticketForAlert) alertSupportTicketReply(ticketForAlert, result.message?.createdAt);
+  return result;
 }
 export async function mutateGrievance(req, action) {
   return withTransaction(async (session) => {
@@ -436,8 +444,16 @@ export async function mutateGrievance(req, action) {
         );
       }
       row.status = next;
-      if (next === GrievanceStatus.RESOLVED) row.resolvedAt = new Date();
+      if (next === GrievanceStatus.RESOLVED) {
+        row.resolvedAt = new Date();
+        row.resolutionCode = req.body.resolutionCode;
+        row.resolutionSummary = req.body.resolutionSummary;
+      }
       if (next === GrievanceStatus.CLOSED) row.closedAt = new Date();
+      if (next !== GrievanceStatus.RESOLVED && next !== GrievanceStatus.CLOSED) {
+        row.resolutionCode = undefined;
+        row.resolutionSummary = undefined;
+      }
     }
     row.version += 1;
     await row.save({ session });
@@ -453,4 +469,4 @@ export async function mutateGrievance(req, action) {
     return { ...row.toObject(), auditEventId };
   });
 }
-export async function reopenGrievance(req) { return withTransaction(async (session) => { const row = await Grievance.findOne({ _id: req.params.grievanceId, tenantId: req.auth.tenantId, customerId: req.auth.id }).session(session); if (!row) throw errors.notFound("Grievance"); if (row.status !== GrievanceStatus.RESOLVED || !row.resolvedAt || Date.now() - row.resolvedAt.getTime() > 7 * 86_400_000) throw errors.business("GRIEVANCE_REOPEN_WINDOW_EXPIRED", "This grievance can no longer be reopened."); if (req.body.expectedVersion !== row.version) throw new AppError("VERSION_CONFLICT", "This grievance changed. Refresh and try again.", 409); row.status = GrievanceStatus.IN_PROGRESS; row.resolvedAt = undefined; row.version += 1; await row.save({ session }); const auditEventId = await writeAudit({ req, action: "GRIEVANCE_REOPENED", entityType: AuditEntityType.GRIEVANCE, entityId: row._id, after: row.toObject(), session }); return { ...row.toObject(), auditEventId }; }); }
+export async function reopenGrievance(req) { return withTransaction(async (session) => { const row = await Grievance.findOne({ _id: req.params.grievanceId, tenantId: req.auth.tenantId, customerId: req.auth.id }).session(session); if (!row) throw errors.notFound("Grievance"); if (row.status !== GrievanceStatus.RESOLVED || !row.resolvedAt || Date.now() - row.resolvedAt.getTime() > 7 * 86_400_000) throw errors.business("GRIEVANCE_REOPEN_WINDOW_EXPIRED", "This grievance can no longer be reopened."); if (req.body.expectedVersion !== row.version) throw new AppError("VERSION_CONFLICT", "This grievance changed. Refresh and try again.", 409); row.status = GrievanceStatus.IN_PROGRESS; row.resolvedAt = undefined; row.resolutionCode = undefined; row.resolutionSummary = undefined; row.version += 1; await row.save({ session }); const auditEventId = await writeAudit({ req, action: "GRIEVANCE_REOPENED", entityType: AuditEntityType.GRIEVANCE, entityId: row._id, after: row.toObject(), session }); return { ...row.toObject(), auditEventId }; }); }

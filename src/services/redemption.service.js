@@ -73,6 +73,7 @@ import {
 } from "../lib/ecommerce-scheme-net-spend.js";
 import { moneyRef, weightRef } from "../lib/money.js";
 import { seal, unseal } from "../lib/crypto.js";
+import { alertRedemptionRequested } from "./staff-notifications/staff-alerts.js";
 import {
   notifyHandoverCodeReleased,
   tenantDisplayName,
@@ -955,7 +956,8 @@ export async function requestCustomerRedemption(req) {
       );
     }
   }
-  return withTransaction(async (session) => {
+  let alertRow = null;
+  const requested = await withTransaction(async (session) => {
     const scheme = await Scheme.findOne({
       _id: req.params.schemeId,
       tenantId: req.auth.tenantId,
@@ -1036,6 +1038,7 @@ export async function requestCustomerRedemption(req) {
     } catch (error) {
       mapRedemptionDuplicateKeyError(error);
     }
+    alertRow = { _id: row._id, tenantId: row.tenantId, branchId: row.branchId, customerId: row.customerId };
     return {
       id: row._id,
       status: row.status,
@@ -1045,6 +1048,8 @@ export async function requestCustomerRedemption(req) {
       settlementPaise: row.settlementPaise,
     };
   });
+  if (alertRow) alertRedemptionRequested(alertRow);
+  return requested;
 }
 
 export async function initiateRedemption(
