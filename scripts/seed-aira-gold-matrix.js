@@ -449,6 +449,7 @@ export async function seedCollectionPlanHighlights(ctx, { plan, planLabel, branc
 }
 
 export {
+  completeRedemptionWithHandoverOtp,
   createFixedScheme,
   payInstallments,
   paymentReq,

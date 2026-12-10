@@ -153,7 +153,10 @@ test("rate schedule timezone round trip via effectiveAtLocal", async () => {
   const { tenant, user } = await seedTenantUser({});
   await enablePlan(tenant._id);
   const token = bearerFor(user);
-  const local = "2026-12-01T10:30";
+  // Must be in the future: past times are clamped to the publish time (no backdating).
+  const future = new Date(Date.now() + 3 * 86_400_000);
+  const pad = (n) => String(n).padStart(2, "0");
+  const local = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}T10:30`;
   const published = await request(app)
     .post("/api/v1/admin/digital-metals/rates/publish")
     .set("Authorization", `Bearer ${token}`)

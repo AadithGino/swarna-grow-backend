@@ -11,6 +11,7 @@ import { createHandover } from "../src/services/cash.service.js";
 import { recordPayment } from "../src/services/payment.service.js";
 import { transitionRedemption } from "../src/services/redemption.service.js";
 import {
+  completeRedemptionWithHandoverOtp,
   createFixedScheme,
   openRedemption,
   payInstallments,
@@ -191,7 +192,7 @@ async function seedPurchaseAdjustmentCompleted(ctx, { plan, branchId, customer }
   });
   const red = await openRedemption(ctx, scheme._id, ClosureType.MATURITY_REDEMPTION, RedemptionMode.PURCHASE_ADJUSTMENT);
   await transitionRedemption({ ...ctx, params: { redemptionId: red._id }, body: {} }, "approve");
-  await transitionRedemption({ ...ctx, params: { redemptionId: red._id }, body: {} }, "complete");
+  await completeRedemptionWithHandoverOtp(ctx, red._id, scheme.customerId);
   return {
     customer: customer.name,
     enrollment: scheme.enrollmentNumber,

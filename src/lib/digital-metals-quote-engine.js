@@ -247,9 +247,16 @@ export function buildRedemptionChargePayload({
   };
 }
 
+/**
+ * A rate's age runs from when it went live: the later of publishedAt and effectiveAt. A rate
+ * scheduled ahead (published Saturday for Monday 9am) starts its max-age clock at Monday 9am,
+ * not at publish time, so it is not stale the moment it goes live.
+ */
 export function isRateStale(rateRow, maxAgeSeconds, now = new Date()) {
   if (!rateRow?.publishedAt) return true;
   const publishedAt = new Date(rateRow.publishedAt).getTime();
-  const ageMs = now.getTime() - publishedAt;
+  const effectiveAt = rateRow.effectiveAt ? new Date(rateRow.effectiveAt).getTime() : Number.NaN;
+  const liveFrom = Number.isFinite(effectiveAt) ? Math.max(publishedAt, effectiveAt) : publishedAt;
+  const ageMs = now.getTime() - liveFrom;
   return ageMs > maxAgeSeconds * 1000;
 }

@@ -19,7 +19,7 @@ import {
 import { ROLE_PERMISSIONS } from "../src/constants/permissions.js";
 import { addMonthsClamped, monthKey, today } from "../src/lib/date.js";
 import { createId } from "../src/lib/ids.js";
-import { Customer, Scheme, User } from "../src/models/index.js";
+import { Customer, Redemption, Scheme, User } from "../src/models/index.js";
 import {
   cancelHandover,
   createHandover,
@@ -28,6 +28,8 @@ import {
 import { applyFlexibleLock } from "../src/services/scheme.service.js";
 import {
   initiateRedemption,
+  releaseHandoverOtp,
+  revealCustomerHandoverOtp,
   settlementPreview,
   transitionRedemption,
 } from "../src/services/redemption.service.js";
@@ -78,10 +80,15 @@ async function approveRedemption(ctx, redemptionId) {
 }
 
 async function completeRedemption(ctx, redemptionId) {
-  return transitionRedemption(
-    { ...ctx, params: { redemptionId }, body: {} },
-    "complete",
-  );
+  const row = await Redemption.findById(redemptionId).select("customerId").lean();
+  const base = { ...ctx, params: { redemptionId }, body: {} };
+  await releaseHandoverOtp(base);
+  const { handoverOtp } = await revealCustomerHandoverOtp({
+    ...ctx,
+    params: { redemptionId },
+    auth: { id: row.customerId, tenantId: ctx.auth.tenantId, type: "CUSTOMER" },
+  });
+  return transitionRedemption({ ...base, body: { handoverOtp } }, "complete");
 }
 
 export function microSaverPlanBody() {
@@ -525,7 +532,7 @@ export async function seedExtendedFlexible({
   });
 
   // Zero flex → CLOSED_PREMATURE on lock
-  const zeroStart = addMonthsClamped(today(), -4).format("YYYY-MM-DD");
+  const zeroStart = addMonthsClamped(today(), -7).format("YYYY-MM-DD");
   const zeroScheme = await createFlexibleScheme(ownerCtx, {
     customer: customers[1],
     plan: flexPlan,
@@ -542,7 +549,7 @@ export async function seedExtendedFlexible({
   });
 
   // Locked · capped cycle fully paid
-  const capFullStart = addMonthsClamped(today(), -5).format("YYYY-MM-DD");
+  const capFullStart = addMonthsClamped(today(), -8).format("YYYY-MM-DD");
   const capFull = await createFlexibleScheme(ownerCtx, {
     customer: customers[2],
     plan: flexPlan,
@@ -564,7 +571,7 @@ export async function seedExtendedFlexible({
   });
 
   // Locked · expired prior capped cycle
-  const expiredStart = addMonthsClamped(today(), -6).format("YYYY-MM-DD");
+  const expiredStart = addMonthsClamped(today(), -9).format("YYYY-MM-DD");
   const expiredScheme = await createFlexibleScheme(ownerCtx, {
     customer: customers[3],
     plan: flexPlan,

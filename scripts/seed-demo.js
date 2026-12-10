@@ -76,6 +76,8 @@ import { recordPayment, reversePayment } from "../src/services/payment.service.j
 import { buildSchedulePreview } from "../src/services/schedule.service.js";
 import {
   initiateRedemption,
+  releaseHandoverOtp,
+  revealCustomerHandoverOtp,
   settlementPreview,
   transitionRedemption,
 } from "../src/services/redemption.service.js";
@@ -192,6 +194,13 @@ async function wipeDemoTenant(code) {
   await Counter.deleteMany({ _id: { $regex: `^${tenantId}:` } });
   await Invoice.deleteMany({ tenantId });
   await SubscriptionUpgradeRequest.deleteMany({ tenantId });
+  const db = Tenant.db.db;
+  const collections = await db.listCollections().toArray();
+  for (const { name } of collections) {
+    if (/^(ecommerce|digitalmetal|goldlease)/i.test(name)) {
+      await db.collection(name).deleteMany({ tenantId });
+    }
+  }
   await Tenant.deleteOne({ _id: tenantId });
 }
 
@@ -205,6 +214,7 @@ function demoSubscriptionPlanFeatures(tier) {
 }
 
 async function ensurePlatformBasics() {
+  if (process.env.SEED_SKIP_PLATFORM_PLANS === "1") return;
   const plans = [
     { _id: "splan_starter", tier: PlanTier.STARTER, name: "Starter", pricePaise: 199_900, limits: { activeCustomers: 250, branches: 1, staff: 3, schemePlans: 3, whatsappMessages: 1000 } },
     { _id: "splan_growth", tier: PlanTier.GROWTH, name: "Growth", pricePaise: 499_900, limits: { activeCustomers: 1000, branches: 5, staff: 10, schemePlans: 10, whatsappMessages: 5000 } },
@@ -263,7 +273,9 @@ async function createDemoTenant() {
     operations: {
       multiSchemePerCustomer: true,
       receiptPrefix: "KL",
-      ecommerceEnabled: true,
+      schemesEnabled: true,
+      ecommerceEnabled: false,
+      digitalMetalsEnabled: false,
       termsAndConditions:
         "1. Scheme is valid for the stated tenure.\n2. Benefit applies only if all installments are paid.",
     },
@@ -363,14 +375,18 @@ async function createDemoTenant() {
 
   const goldRateDates = [
     addMonthsClamped(today(), -15).startOf("month").format("YYYY-MM-DD"),
-    today(),
   ];
-  for (const effectiveDate of goldRateDates) {
+  for (let monthsAgo = 7; monthsAgo >= 0; monthsAgo -= 1) {
+    goldRateDates.push(addMonthsClamped(today(), -monthsAgo).startOf("month").format("YYYY-MM-DD"));
+  }
+  goldRateDates.push(today());
+  const uniqueGoldDates = [...new Set(goldRateDates)];
+  for (const [index, effectiveDate] of uniqueGoldDates.entries()) {
     await GoldRate.create({
       _id: createId("goldRate"),
       tenantId,
       branchId: null,
-      ratePerGramPaise: DEMO.goldRatePerGramPaise,
+      ratePerGramPaise: DEMO.goldRatePerGramPaise + index * 1_500,
       effectiveDate,
       purity: "22K",
       source: "MANUAL",
@@ -658,10 +674,15 @@ async function approveRedemption(ctx, redemptionId) {
 }
 
 async function completeRedemption(ctx, redemptionId) {
-  return transitionRedemption(
-    { ...ctx, params: { redemptionId }, body: {} },
-    "complete",
-  );
+  const row = await Redemption.findById(redemptionId).select("customerId").lean();
+  const base = { ...ctx, params: { redemptionId }, body: {} };
+  await releaseHandoverOtp(base);
+  const { handoverOtp } = await revealCustomerHandoverOtp({
+    ...ctx,
+    params: { redemptionId },
+    auth: { id: row.customerId, tenantId: ctx.auth.tenantId, type: "CUSTOMER" },
+  });
+  return transitionRedemption({ ...base, body: { handoverOtp } }, "complete");
 }
 
 async function rejectRedemption(ctx, redemptionId, reason) {
@@ -791,8 +812,8 @@ async function seedFlexibleScenarios(ownerCtx, staffCtx, flexPlan, customers) {
     story: "FLEXIBLE free window · ₹2,000 collected · ready to apply lock",
   });
 
-  // Four months back so today's month is the first capped cycle (after 3 flexible cycles).
-  const cappedPhaseStart = addMonthsClamped(today(), -4).format("YYYY-MM-DD");
+  // Seven months back: START_NEXT_CYCLE plus 6 free months, so this month is the first capped cycle.
+  const cappedPhaseStart = addMonthsClamped(today(), -7).format("YYYY-MM-DD");
   const lockEnrol = await createFlexibleScheme(ownerCtx, {
     customer: lockCust,
     plan: flexPlan,
@@ -1474,7 +1495,7 @@ async function seedScenarios(ctx, plan, customers, branches) {
   const monthStart = dayjs(today()).startOf("month");
   const payments = await Payment.find({ schemeId: mixScheme._id, status: PaymentStatus.SUCCESS }).sort({ createdAt: -1 }).limit(2);
   await Payment.updateOne({ _id: payments[0]._id }, { $set: { paidAt: monthStart.add(5, "day").hour(10).toDate() } });
-  await Payment.updateOne({ _id: payments[1]._id }, { $set: { paidAt: monthStart.add(12, "day").hour(15).toDate() } });
+  await Payment.updateOne({ _id: payments[1]._id }, { $set: { paidAt: monthStart.add(9, "day").hour(15).toDate() } });
   summary.push({ enrollment: mixScheme.enrollmentNumber, story: "Recent UPI + CARD for mode mix / trend" });
 
   // 8) Pending gateway payment (collections pending tab)

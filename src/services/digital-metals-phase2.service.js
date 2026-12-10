@@ -243,12 +243,27 @@ export async function listDigitalMetalsRatesHistory(req) {
 
 export async function publishDigitalMetalsRate(req) {
   const tenantId = req.auth.tenantId;
-  const effectiveAt = resolveEffectiveAt(req.body);
-  if (effectiveAt.getTime() > Date.now() + 365 * 86_400_000) {
+  const publishedAt = new Date();
+  const requestedEffectiveAt = resolveEffectiveAt(req.body);
+  if (requestedEffectiveAt.getTime() > publishedAt.getTime() + 365 * 86_400_000) {
     throw new AppError("INVALID_SCHEDULE", "effectiveAt is too far in the future.", 422);
   }
+  // A rate can be scheduled for later, but never backdated. The live rate is the one with the
+  // latest effectiveAt, so a past time (e.g. a "Goes live at" field left from when the page was
+  // opened) would hide this publish behind an older rate. Clamping to now makes the newest
+  // publish win, while future schedules still take over at their own time.
+  const effectiveAt = requestedEffectiveAt.getTime() < publishedAt.getTime() ? publishedAt : requestedEffectiveAt;
   const { metal, finenessPpm, customerBuyRatePerGramPaise, customerSellRatePerGramPaise, expectedSequence } =
     req.body;
+  // Customers must never be able to buy and immediately sell back at a profit.
+  if (customerSellRatePerGramPaise > customerBuyRatePerGramPaise) {
+    throw new AppError(
+      "SELL_RATE_ABOVE_BUY",
+      "The sell rate cannot be higher than the buy rate. Customers could buy and sell back at a profit.",
+      422,
+      { customerBuyRatePerGramPaise, customerSellRatePerGramPaise },
+    );
+  }
   return withTransaction(async (session) => {
     const last = await DigitalMetalRateVersion.findOne({ tenantId, metal, finenessPpm })
       .sort({ sequence: -1 })
@@ -272,7 +287,7 @@ export async function publishDigitalMetalsRate(req) {
             customerBuyRatePerGramPaise,
             customerSellRatePerGramPaise,
             effectiveAt,
-            publishedAt: new Date(),
+            publishedAt,
             sequence: nextSequence,
             source: "MANUAL",
             enteredBy: req.auth.id,
