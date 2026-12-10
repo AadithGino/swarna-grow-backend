@@ -150,6 +150,7 @@ export function customerProfileDto(customer, tenant, branch) {
       numberMasked: kyc.numberMasked ?? null,
       canUpdate: !verified,
       verifiedAt: kyc.verifiedAt ?? null,
+      rejectionReason: kyc.status === "REJECTED" ? (kyc.rejectionReason ?? null) : null,
     },
     nominee: mapNomineeDto(customer.nominee),
     nomineeEditable: true,
@@ -201,7 +202,8 @@ function mapNomineeDto(nominee) {
   return {
     ...nominee,
     relationshipLabel: NOMINEE_RELATIONSHIP_LABEL[nominee.relationship] ?? nominee.relationship,
-    notes: nominee.address ?? null,
+    // Newer apps store notes apart from the address; older ones only had the address.
+    notes: nominee.notes ?? nominee.address ?? null,
   };
 }
 

@@ -283,6 +283,20 @@ export async function createCustomerQuote(req, opts = {}) {
       const codPincodeSnapshot =
         paymentMethod === EcommercePaymentMethod.COD ? codEvaluation.codPincode ?? null : null;
 
+      // One live price per customer. An older one would keep holding the same pieces, so the
+      // customer's own cart could make a single-piece product look out of stock.
+      if (!opts.assistedByUserId) {
+        const older = await EcommercePriceQuote.find({
+          tenantId: req.auth.tenantId,
+          customerId: req.auth.id,
+          status: EcommerceQuoteStatus.ACTIVE,
+          assistedByUserId: { $in: [null, ""] },
+        }).select("_id").session(session).lean();
+        for (const row of older) {
+          await cancelActiveQuoteRow(row._id, req.auth.tenantId, req.auth.id, session);
+        }
+      }
+
       const cartLines = Array.isArray(opts.lines)
         ? opts.lines
         : ((

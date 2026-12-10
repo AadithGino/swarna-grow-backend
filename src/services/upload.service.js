@@ -373,6 +373,19 @@ async function isStorefrontVisibleCatalogUpload(upload, tenant) {
   return Boolean(category);
 }
 
+/** A picture on a coin or bar the jeweller currently offers for redemption. */
+async function isActiveCoinImage(upload) {
+  if (upload.purpose !== UploadPurpose.ECOMMERCE_PRODUCT_IMAGE) return false;
+  const { DigitalMetalRedemptionCatalogItem } = await import("../models/digital-metals.models.js");
+  return Boolean(
+    await DigitalMetalRedemptionCatalogItem.exists({
+      tenantId: upload.tenantId,
+      active: true,
+      imageUploadIds: String(upload._id),
+    }),
+  );
+}
+
 async function canReadUpload(req, upload, { subjectId } = {}) {
   if (upload.ownerId === req.auth.id) return true;
   if (
@@ -386,7 +399,7 @@ async function canReadUpload(req, upload, { subjectId } = {}) {
   if (
     req.auth.type === "CUSTOMER"
     && upload.tenantId === req.auth.tenantId
-    && (await isStorefrontVisibleCatalogUpload(upload, req.tenant))
+    && ((await isStorefrontVisibleCatalogUpload(upload, req.tenant)) || (await isActiveCoinImage(upload)))
   ) {
     return true;
   }
@@ -424,7 +437,7 @@ export async function getUploadDownload(req) {
       const catalogImage =
         upload.purpose === UploadPurpose.ECOMMERCE_CATEGORY_IMAGE
         || upload.purpose === UploadPurpose.ECOMMERCE_PRODUCT_IMAGE;
-      if (catalogImage) {
+      if (catalogImage && !(await isActiveCoinImage(upload))) {
         throw errors.forbidden("Online store is not active.");
       }
     }

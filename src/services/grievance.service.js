@@ -342,6 +342,13 @@ export async function listGrievances(req) {
     };
   }
   page.data = await enrichGrievanceList(req.auth.tenantId, page.data);
+  if (req.auth.type === "CUSTOMER") {
+    // Staff-only notes must never leave the server for a customer.
+    page.data = page.data.map((row) => ({
+      ...row,
+      messages: (row.messages ?? []).filter((message) => message.type === GrievanceMessageType.PUBLIC_REPLY),
+    }));
+  }
   return page;
 }
 export async function getGrievance(req) {
@@ -469,4 +476,4 @@ export async function mutateGrievance(req, action) {
     return { ...row.toObject(), auditEventId };
   });
 }
-export async function reopenGrievance(req) { return withTransaction(async (session) => { const row = await Grievance.findOne({ _id: req.params.grievanceId, tenantId: req.auth.tenantId, customerId: req.auth.id }).session(session); if (!row) throw errors.notFound("Grievance"); if (row.status !== GrievanceStatus.RESOLVED || !row.resolvedAt || Date.now() - row.resolvedAt.getTime() > 7 * 86_400_000) throw errors.business("GRIEVANCE_REOPEN_WINDOW_EXPIRED", "This grievance can no longer be reopened."); if (req.body.expectedVersion !== row.version) throw new AppError("VERSION_CONFLICT", "This grievance changed. Refresh and try again.", 409); row.status = GrievanceStatus.IN_PROGRESS; row.resolvedAt = undefined; row.resolutionCode = undefined; row.resolutionSummary = undefined; row.version += 1; await row.save({ session }); const auditEventId = await writeAudit({ req, action: "GRIEVANCE_REOPENED", entityType: AuditEntityType.GRIEVANCE, entityId: row._id, after: row.toObject(), session }); return { ...row.toObject(), auditEventId }; }); }
+export async function reopenGrievance(req) { return withTransaction(async (session) => { const row = await Grievance.findOne({ _id: req.params.grievanceId, tenantId: req.auth.tenantId, customerId: req.auth.id }).session(session); if (!row) throw errors.notFound("Grievance"); if (row.status !== GrievanceStatus.RESOLVED || !row.resolvedAt || Date.now() - row.resolvedAt.getTime() > 7 * 86_400_000) throw errors.business("GRIEVANCE_REOPEN_WINDOW_EXPIRED", "This grievance can no longer be reopened."); if (req.body.expectedVersion !== row.version) throw new AppError("VERSION_CONFLICT", "This grievance changed. Refresh and try again.", 409); row.status = GrievanceStatus.IN_PROGRESS; row.resolvedAt = undefined; row.resolutionCode = undefined; row.resolutionSummary = undefined; row.version += 1; await row.save({ session }); const auditEventId = await writeAudit({ req, action: "GRIEVANCE_REOPENED", entityType: AuditEntityType.GRIEVANCE, entityId: row._id, after: row.toObject(), session }); const reopened = row.toObject(); return { ...reopened, messages: (reopened.messages ?? []).filter((message) => message.type === GrievanceMessageType.PUBLIC_REPLY), auditEventId }; }); }

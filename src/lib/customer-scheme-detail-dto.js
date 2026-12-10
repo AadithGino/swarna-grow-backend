@@ -297,15 +297,16 @@ function buildPlanRules(raw, displayMode, payableRange) {
       `Maximum per payment: ${payableRange.maxPayable.amountDisplay}`,
     ];
     if (payableRange.cycleCap) items.push(`This cycle cap: ${payableRange.cycleCap.amountDisplay}`);
-    if (payableRange.remainingThisCycle) {
+    if (displayMode !== "FIXED" && payableRange.remainingThisCycle) {
       items.push(`Remaining this cycle: ${payableRange.remainingThisCycle.amountDisplay}`);
     }
-    if (payableRange.contributionIsOptional) items.push("Contributions are optional in this phase.");
+    if (displayMode !== "FIXED" && payableRange.contributionIsOptional) items.push("Contributions are optional in this phase.");
     if (payableRange.helperText) items.push(payableRange.helperText);
     sections.push({ title: phaseTitle, items });
   }
 
-  const flex = plan.flexibleRules;
+  // Every saved plan carries empty flexible rules, so a fixed plan must not print them.
+  const flex = displayMode === "FIXED" ? null : plan.flexibleRules;
   if (flex?.flexiblePhase) {
     const fp = flex.flexiblePhase;
     sections.push({
