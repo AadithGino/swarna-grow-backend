@@ -409,6 +409,7 @@ appRouter.post(
   idempotent,
   asyncHandler(goldLease.customerClose),
 );
+appRouter.get("/digital-metals/rates", asyncHandler(digitalMetals.customerRates));
 appRouter.get("/digital-metals/portfolio", asyncHandler(digitalMetals.customerPortfolio));
 appRouter.get("/digital-metals/passbook", asyncHandler(digitalMetals.customerPassbook));
 appRouter.get("/digital-metals/statements/metal", asyncHandler(digitalMetals.customerMetalStatement));

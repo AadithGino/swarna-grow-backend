@@ -38,6 +38,9 @@ export const quotePreview = async (req, res) =>
 export const tenantPause = async (req, res) =>
   sendSuccess(res, await phase2.setTenantDigitalMetalsPause(req));
 
+export const customerRates = async (req, res) =>
+  sendSuccess(res, await phase2.listCustomerDigitalMetalsRates(req));
+
 export const customerPortfolio = async (req, res) =>
   sendSuccess(res, await ledger.listCustomerPortfolio(req));
 

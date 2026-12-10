@@ -145,6 +145,12 @@ export async function buildCustomerBuyQuote(req, opts = {}) {
     termsVersion: tenant.operations.digitalMetalsTermsVersion,
     termsContentHash,
     ...snapshot,
+    // Response only: the saved snapshot stays buy-side. App versions already on phones read
+    // the sell price from here, so it fixes their "Sell ₹—" without a store update.
+    rateSnapshot: {
+      ...snapshot.rateSnapshot,
+      sellRatePerGramPaise: rate.customerSellRatePerGramPaise,
+    },
   };
 }
 
