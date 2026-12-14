@@ -2416,6 +2416,9 @@ async function reuseLiveSchemeCheckout(req) {
     }).lean()
     : null;
   if (!payment || sdkCheckoutUnusableForRequest(req, payment)) return null;
+  // PhonePe accepts each merchant order id once. After the reopen window, leave this
+  // reservation so the caller can expire it and start a checkout with a new id.
+  if (payment.providerTransactionId && !shouldReopenPhonePeCheckout(req, payment)) return null;
   return initiateProviderForReservedIntent(req, {
     intent: match,
     paymentId: payment._id,

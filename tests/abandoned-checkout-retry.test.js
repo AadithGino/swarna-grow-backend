@@ -132,6 +132,28 @@ test("fixed: an abandoned checkout does not hide the installment, and a retry su
   assert.equal(superseded[0].providerPayload?.cancellationReason, "SUPERSEDED_BY_NEW_CHECKOUT");
 });
 
+test("flexible: retrying the same amount after the hosted window starts a new PhonePe order", async () => {
+  const ctx = await flexibleContext(2);
+  const first = await flexibleIntent(ctx, 10_000);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const firstIntentId = first.body.data.id;
+
+  await Payment.updateOne(
+    { schemeId: ctx.scheme._id, status: PaymentStatus.PENDING },
+    { $set: { "providerPayload.phonePeInitiatedAt": new Date(Date.now() - 3 * 60_000).toISOString() } },
+  );
+
+  const retry = await flexibleIntent(ctx, 10_000);
+  assert.equal(retry.status, 201, JSON.stringify(retry.body));
+  assert.notEqual(retry.body.data.id, firstIntentId);
+  assert.notEqual(retry.body.data.merchantOrderId, firstIntentId);
+
+  const old = await PaymentIntent.findById(firstIntentId).lean();
+  assert.equal(old.status, PaymentIntentStatus.EXPIRED);
+  const superseded = await Payment.findOne({ schemeId: ctx.scheme._id, status: PaymentStatus.FAILED }).lean();
+  assert.equal(superseded.providerPayload?.cancellationReason, "SUPERSEDED_BY_NEW_CHECKOUT");
+});
+
 test("flexible: abandoned checkouts do not use up maxPaymentsPerCycle", async () => {
   const ctx = await flexibleContext(2);
   const a = await flexibleIntent(ctx, 10_000);

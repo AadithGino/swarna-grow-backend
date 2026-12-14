@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { MessageType } from "../constants/enums.js";
 import { moneyRef } from "./money.js";
 import { DIGITAL_METAL_OUTBOX_TOPICS } from "./digital-metals-outbox.js";
@@ -87,12 +88,34 @@ async function queueDigitalMetalNotice({
   });
 }
 
-function formatMetalQtyUg(quantityUg) {
+const paidRupeeFormat = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+/** Whole micrograms → grams, keeping a microgram (6 dp) and dropping trailing zeros. */
+export function formatMetalGramsFromUg(quantityUg) {
   const ug = Number(quantityUg);
-  if (!Number.isFinite(ug)) return "your metal";
-  const grams = ug / 1_000_000;
-  if (grams >= 1) return `${grams.toFixed(grams >= 10 ? 2 : 3)} g`;
-  return `${ug} µg`;
+  if (!Number.isSafeInteger(ug)) return null;
+  const text = new Decimal(ug).div(1_000_000).toFixed(6).replace(/\.?0+$/, "");
+  return `${text} g`;
+}
+
+export function formatPaidRupees(amountPaise) {
+  const paise = Number(amountPaise);
+  if (!Number.isSafeInteger(paise)) return null;
+  return paidRupeeFormat.format(new Decimal(paise).div(100).toNumber());
+}
+
+/** Customer push for a credited buy: rupees paid and grams, never a raw microgram count. */
+export function digitalMetalPurchaseNoticeBody({ quantityUg, totalPayablePaise, metal }) {
+  const paid = formatPaidRupees(totalPayablePaise);
+  const grams = formatMetalGramsFromUg(quantityUg);
+  const metalName = String(metal ?? "metal").toLowerCase();
+  if (!paid || !grams) return `Your ${metalName} purchase is now in your wallet.`;
+  return `Your ${paid} purchase of ${grams} ${metalName} is now in your wallet.`;
 }
 
 async function loadTenantCode(tenantId) {
@@ -108,7 +131,6 @@ async function handlePurchaseCredited(event) {
     return { outcome: "ORDER_NOT_CREDITED" };
   }
   const tenant = await loadTenantCode(event.tenantId);
-  const qty = formatMetalQtyUg(order.quantityUg);
   const inboxEventKey = digitalMetalInboxEventKey("purchase.credited", orderId);
   return queueDigitalMetalNotice({
     tenantId: event.tenantId,
@@ -117,7 +139,11 @@ async function handlePurchaseCredited(event) {
     inboxEventKey,
     outboxEventId: event._id,
     title: "Digital metal purchase credited",
-    body: `Your purchase of ${qty} ${order.metal.toLowerCase()} is now in your wallet.`,
+    body: digitalMetalPurchaseNoticeBody({
+      quantityUg: order.quantityUg,
+      totalPayablePaise: order.totalPayablePaise,
+      metal: order.metal,
+    }),
     deepLink: deepLinkBuyOrder(tenant?.code, orderId),
     eventAt: order.creditedAt?.toISOString?.() ?? event.payload?.eventAt,
     templateExtras: { orderId, metal: order.metal },
