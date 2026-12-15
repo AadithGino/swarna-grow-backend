@@ -26,6 +26,7 @@ import { attachSubscriptionCatalogPlan } from "../lib/subscription-plan-for-tena
 import { deliverDigitalMetalCustomerPushNotice } from "../lib/digital-metals-inbox-notify.js";
 import { tenantCodeToCustomerSlug } from "../lib/digital-metals-customer-notice.js";
 import { logger } from "../config/logger.js";
+import { alertGoldLeaseStarted } from "./staff-notifications/staff-alerts.js";
 import {
   LEASE_LINE_STATUS,
   bonusPaiseToUg,
@@ -641,6 +642,7 @@ async function createLease({ req, customer, channel }) {
   });
 
   const lines = await GoldLeaseScheduleLine.find({ tenantId, leaseId: result.lease._id }).lean();
+  if (result.created && channel === "CUSTOMER_APP") alertGoldLeaseStarted(result.lease);
   if (result.created) {
     void notifyCustomer(result.lease, "started", {
       title: "Gold lease started",

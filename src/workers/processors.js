@@ -1022,6 +1022,10 @@ export async function processScheduler(job) {
     const { enqueueDueDataBackups } = await import("../services/data-backup/data-backup.service.js");
     return enqueueDueDataBackups(now);
   }
+  if (job.name === "auto-rates-sync") {
+    const { runAutoRateSync } = await import("../services/auto-rates.service.js");
+    return runAutoRateSync({ now });
+  }
   if (job.name === "gateway-settlement") {
     const { runDailyGatewaySettlementBatch } = await import("../services/gateway-settlement.service.js");
     await runDailyGatewaySettlementBatch();

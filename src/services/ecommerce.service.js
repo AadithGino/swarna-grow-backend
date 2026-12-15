@@ -31,6 +31,7 @@ import {
   pricingFieldsFromPatchAssign,
   validateProductScheduleWindows,
 } from "../lib/ecommerce-product-patch.js";
+import { rateSourceKind } from "../lib/auto-rates.js";
 import { createId } from "../lib/ids.js";
 import { moneyRef } from "../lib/money.js";
 import { paginate } from "../lib/pagination.js";
@@ -847,6 +848,9 @@ export async function listEcommerceGoldRates(req) {
       ratePerGram: moneyRef(row.ratePerGramPaise),
       effectiveAt: row.effectiveAt,
       enteredBy: row.enteredBy ?? null,
+      source: row.source ?? null,
+      sourceKind: rateSourceKind(row.source),
+      marketRatePerGramPaise: row.marketRatePerGramPaise ?? null,
       version: row.version ?? 1,
       createdAt: row.createdAt,
     })),
@@ -867,9 +871,13 @@ export async function getEcommerceGoldRatesCurrent(req) {
             ratePerGramPaise: row.ratePerGramPaise,
             ratePerGram: moneyRef(row.ratePerGramPaise),
             effectiveAt: row.effectiveAt,
+            source: row.source ?? null,
+            sourceKind: rateSourceKind(row.source),
+            marketRatePerGramPaise: row.marketRatePerGramPaise ?? null,
+            updatedAt: row.createdAt ?? null,
             version: row.version,
           }
-        : { purity, id: null, ratePerGramPaise: null, ratePerGram: null, effectiveAt: null, version: null };
+        : { purity, id: null, ratePerGramPaise: null, ratePerGram: null, effectiveAt: null, source: null, sourceKind: null, marketRatePerGramPaise: null, updatedAt: null, version: null };
     }),
   );
   return { rates: rows, asOf: at.toISOString() };

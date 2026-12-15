@@ -1,6 +1,8 @@
 import { Router } from "express";
 import * as controller from "../controllers/ecommerce.controller.js";
 import * as bookingController from "../controllers/ecommerce-booking.controller.js";
+import * as autoRates from "../controllers/auto-rates.controller.js";
+import { autoRatesEcommerceBody } from "../validators/auto-rates.validators.js";
 import { asyncHandler } from "../lib/async-handler.js";
 import { sendSuccess } from "../lib/response.js";
 import { idempotent } from "../middlewares/idempotency.middleware.js";
@@ -324,6 +326,15 @@ adminEcommerceRouter.get(
 adminEcommerceRouter.get(
   "/ecommerce/gold-rates/current",
   ...guarded(Permission.ECOMMERCE_READ, asyncHandler(controller.goldRatesCurrent)),
+);
+// Follow the AKGSMA board for store rates (18K and 22K).
+adminEcommerceRouter.get(
+  "/ecommerce/gold-rates/auto",
+  ...guarded(Permission.ECOMMERCE_READ, asyncHandler(autoRates.getAutoRates)),
+);
+adminEcommerceRouter.put(
+  "/ecommerce/gold-rates/auto",
+  ...guarded(Permission.ECOMMERCE_WRITE, validate({ body: autoRatesEcommerceBody }), idempotent, asyncHandler(autoRates.putAutoRates("ecommerce"))),
 );
 adminEcommerceRouter.get(
   "/ecommerce/tax-settings",

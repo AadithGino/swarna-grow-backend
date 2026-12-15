@@ -5,6 +5,7 @@ import {
 } from "../models/index.js";
 import { sendList, sendSuccess } from "../lib/response.js";
 import { errors } from "../lib/app-error.js";
+import { rateSourceKind } from "../lib/auto-rates.js";
 import * as tenant from "../services/tenant.service.js";
 import * as tenantSettings from "../services/tenant-settings.service.js";
 import * as cash from "../services/cash.service.js";
@@ -75,7 +76,7 @@ export const currentRate = async (req, res) => {
   if (!row) {
     return sendSuccess(res, { isSetForToday: false, effectiveDate: date });
   }
-  return sendSuccess(res, { ...row, isSetForToday: true });
+  return sendSuccess(res, { ...row, sourceKind: rateSourceKind(row.source), isSetForToday: true });
 };
 export const rateHistory = async (req, res) =>
   sendList(res, await tenant.listGoldRateHistory(req));

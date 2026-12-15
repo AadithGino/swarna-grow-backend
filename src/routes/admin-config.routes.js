@@ -1,6 +1,8 @@
 import { z } from "zod";
 import * as dataBackup from "../controllers/data-backup.controller.js";
 import * as usageReports from "../controllers/usage-reports.controller.js";
+import * as autoRates from "../controllers/auto-rates.controller.js";
+import { autoRatesSchemeBody } from "../validators/auto-rates.validators.js";
 import { dataBackupRunParams, dataBackupSettingsBody } from "../validators/data-backup.validators.js";
 import { Router } from "express";
 import * as controller from "../controllers/operations.controller.js";
@@ -179,6 +181,12 @@ adminConfigRouter.post("/staff/:staffId/reset-password", ...guarded(Permission.S
 adminConfigRouter.post("/gold-rate", ...guarded(Permission.GOLD_RATE_WRITE, validate({ body: goldRateBody }), idempotent, asyncHandler(controller.goldRate)));
 adminConfigRouter.get("/gold-rate/current", ...guarded(Permission.GOLD_RATE_READ, asyncHandler(controller.currentRate)));
 adminConfigRouter.get("/gold-rate/history", ...guarded(Permission.GOLD_RATE_READ, asyncHandler(controller.rateHistory)));
+// Follow the AKGSMA board for scheme rates (settings, today's board and what would be applied).
+adminConfigRouter.get("/gold-rate/auto", ...guarded(Permission.GOLD_RATE_READ, asyncHandler(autoRates.getAutoRates)));
+adminConfigRouter.put(
+  "/gold-rate/auto",
+  ...guarded(Permission.GOLD_RATE_WRITE, validate({ body: autoRatesSchemeBody }), idempotent, asyncHandler(autoRates.putAutoRates("scheme"))),
+);
 adminConfigRouter.get(
   "/gold-rate/notifications",
   ...guarded(Permission.GOLD_RATE_READ, asyncHandler(controller.goldRateNotifications)),

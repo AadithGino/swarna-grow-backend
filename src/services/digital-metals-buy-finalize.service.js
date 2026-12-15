@@ -13,6 +13,7 @@ import { isDigitalMetalBuyPaymentMerchantOrderId } from "../lib/digital-metals-p
 import { maybePauseBeforeDigitalMetalBuyCreditForTests } from "../lib/digital-metals-buy-finalize-test-hooks.js";
 import { creditWalletFromPurchase } from "./digital-metals-ledger.service.js";
 import { ensureDigitalMetalPaymentExceptionRefundCase } from "./digital-metals-payment-exception.service.js";
+import { alertDigitalMetalPurchase } from "./staff-notifications/staff-alerts.js";
 import {
   DigitalMetalBuyOrder,
   DigitalMetalBuyPaymentAttempt,
@@ -91,7 +92,7 @@ export async function finalizeDigitalMetalBuyPaymentSuccess({
     return { outcome: "AMOUNT_MISMATCH", orderId: attempt.orderId };
   }
 
-  return withTransaction(async (session) => {
+  const result = await withTransaction(async (session) => {
     const order = await DigitalMetalBuyOrder.findOne({
       _id: attempt.orderId,
       tenantId,
@@ -272,8 +273,12 @@ export async function finalizeDigitalMetalBuyPaymentSuccess({
     });
 
     await postAssistedOrderCash(session, order, "DM_COUNTER_BUY");
-    return { outcome: "CREDITED", orderId: order._id, journalId: credited.journalId };
+    return { outcome: "CREDITED", orderId: order._id, journalId: credited.journalId, assisted: Boolean(order.assisted) };
   });
+  if (result?.outcome === "CREDITED" && !result.assisted) {
+    alertDigitalMetalPurchase({ tenantId, orderId: result.orderId });
+  }
+  return result;
 }
 
 export async function finalizeDigitalMetalBuyPaymentTerminalFailure({

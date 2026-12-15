@@ -10,6 +10,7 @@ import { adminAnalyticsRouter } from "./admin-analytics.routes.js";
 import { adminEcommerceRouter } from "./admin-ecommerce.routes.js";
 import { adminDigitalMetalsRouter } from "./admin-digital-metals.routes.js";
 import { adminGoldLeaseRouter } from "./admin-gold-lease.routes.js";
+import { adminAiraRouter } from "./admin-aira.routes.js";
 import { assistantRouter } from "./assistant.routes.js";
 import { staffRouter } from "./staff.routes.js";
 import { appRouter } from "./app.routes.js";
@@ -20,7 +21,7 @@ import { requirePlatformCapability } from "../middlewares/platform-capability.mi
 export const apiRouter = Router();
 apiRouter.use("/public", publicRouter); apiRouter.use("/auth", authRouter); apiRouter.use("/platform", platformRouter); apiRouter.use("/app/auth", appAuthRouter);
 apiRouter.use("/admin/customers", authenticate, requireSubject("TENANT_USER"), tenantScope, adminCustomerRouter);
-apiRouter.use("/admin", authenticate, requireSubject("TENANT_USER"), tenantScope, adminConfigRouter, adminSchemeRouter, adminOperationsRouter, adminAnalyticsRouter, adminEcommerceRouter, adminDigitalMetalsRouter, adminGoldLeaseRouter);
+apiRouter.use("/admin", authenticate, requireSubject("TENANT_USER"), tenantScope, adminConfigRouter, adminSchemeRouter, adminOperationsRouter, adminAnalyticsRouter, adminEcommerceRouter, adminDigitalMetalsRouter, adminGoldLeaseRouter, adminAiraRouter);
 apiRouter.use("/admin/assistant", authenticate, requireSubject("TENANT_USER"), tenantScope, assistantRouter);
 apiRouter.use(
   "/staff",

@@ -22,6 +22,13 @@ export async function flushStaffNotifications() {
   while (pending.size) await Promise.allSettled([...pending]);
 }
 
+/** Keep a background alert in the set flushStaffNotifications waits for. */
+export function trackStaffWork(promise) {
+  const tracked = Promise.resolve(promise).finally(() => pending.delete(tracked));
+  pending.add(tracked);
+  return tracked;
+}
+
 /** Whether a staff member (auth context: permissions, role, branchId) may see this alert. */
 export function staffCanSee(auth, row) {
   const permissions = auth?.permissions ?? [];

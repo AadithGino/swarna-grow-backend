@@ -15,6 +15,7 @@ import {
 } from "../lib/digital-metals-readiness.js";
 import { attachSubscriptionCatalogPlan } from "../lib/subscription-plan-for-tenant.js";
 import { plainLanguageSellOrderStatus } from "../lib/plain-language-labels.js";
+import { alertDigitalMetalSell } from "./staff-notifications/staff-alerts.js";
 import {
   buildPermittedSellOrderActions,
   deriveSellPaymentDisplayState,
@@ -449,6 +450,7 @@ export async function createSellOrder(req, opts = {}) {
     throw err;
   }
 
+  if (order && !order.assisted && order.payoutMethod !== "CASH") alertDigitalMetalSell(order);
   return order.status === "PAYABLE_OPEN" ? acceptedSellDto(order) : mapSellOrderDto(order);
 }
 

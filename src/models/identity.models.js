@@ -217,6 +217,30 @@ const tenantSchema = new mongoose.Schema({
       updatedAt: Date,
       updatedBy: String,
     },
+    /** Follow the AKGSMA board for scheme (22K) and store (18K/22K) rates. Off until the jeweller opts in. */
+    autoRates: {
+      scheme: {
+        enabled: { type: Boolean, default: false },
+        notify: { type: Boolean, default: false },
+        adjustment: {
+          type: { type: String, enum: ["NONE", "PERCENT", "PER_GRAM"], default: "NONE" },
+          bps: { type: Number, default: 0 },
+          paisePerGram: { type: Number, default: 0 },
+        },
+      },
+      ecommerce: {
+        enabled: { type: Boolean, default: false },
+        notify: { type: Boolean, default: false },
+        purities: { type: [String], default: undefined },
+        adjustment: {
+          type: { type: String, enum: ["NONE", "PERCENT", "PER_GRAM"], default: "NONE" },
+          bps: { type: Number, default: 0 },
+          paisePerGram: { type: Number, default: 0 },
+        },
+      },
+      updatedAt: Date,
+      updatedBy: String,
+    },
   },
   operations: { type: tenantOperationsSchema, default: () => ({}) },
   subscription: { type: subscriptionSchema, default: () => ({}) },

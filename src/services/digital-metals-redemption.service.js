@@ -16,6 +16,7 @@ import {
 } from "../lib/digital-metals-readiness.js";
 import { attachSubscriptionCatalogPlan } from "../lib/subscription-plan-for-tenant.js";
 import { DEFAULT_DIGITAL_METAL_RATE_MAX_AGE_SECONDS } from "../models/digital-metals.models.js";
+import { alertWalletRedemption } from "./staff-notifications/staff-alerts.js";
 import {
   hashDigitalMetalsOrderBody,
   resolveCustomerBoundIdempotencyReplay,
@@ -530,6 +531,7 @@ export async function createRedemptionOrder(req) {
     throw err;
   }
 
+  alertWalletRedemption(order);
   return mapRedemptionOrder(order, { zeroCharge: order.chargeTotalPaise === 0 });
 }
 

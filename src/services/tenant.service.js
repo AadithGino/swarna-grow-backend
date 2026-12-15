@@ -33,6 +33,7 @@ import {
   sumNetAmountPaise,
 } from "../lib/payment-net-aggregation.js";
 import { errors, AppError } from "../lib/app-error.js";
+import { rateSourceKind } from "../lib/auto-rates.js";
 import { withTransaction } from "../lib/transaction.js";
 import { paginate } from "../lib/pagination.js";
 import {
@@ -1507,6 +1508,7 @@ export async function listGoldRateHistory(req) {
     const user = row.enteredBy ? userMap.get(row.enteredBy) : null;
     return {
       ...row,
+      sourceKind: rateSourceKind(row.source),
       enteredBy: user ? { id: user._id, name: user.name } : row.enteredBy,
       branch: branch
         ? {

@@ -7,6 +7,7 @@ import {
 } from "../models/index.js";
 import { ensureRedemptionChargeRefundCase } from "./digital-metals-redemption-charge-refund.service.js";
 import { enqueueRedemptionCustomerNotice } from "../lib/digital-metals-customer-notice.js";
+import { alertDigitalMetalRedemptionChargePaid } from "./staff-notifications/staff-alerts.js";
 
 export function mapRedemptionOrderPaymentDto(order, attempts = []) {
   return {
@@ -59,7 +60,7 @@ export async function finalizeDigitalMetalRedemptionChargeSuccess({
     }
   }
 
-  return withTransaction(async (session) => {
+  const result = await withTransaction(async (session) => {
     const order = await DigitalMetalRedemptionOrder.findOne({
       _id: attempt.orderId,
       tenantId,
@@ -201,6 +202,10 @@ export async function finalizeDigitalMetalRedemptionChargeSuccess({
 
     return { outcome: "CHARGE_PAID", orderId: order._id };
   });
+  if (result?.outcome === "CHARGE_PAID") {
+    alertDigitalMetalRedemptionChargePaid({ tenantId, orderId: result.orderId });
+  }
+  return result;
 }
 
 export async function processDigitalMetalRedemptionChargePhonePeWebhook({ tenantId, normalized, payload }) {

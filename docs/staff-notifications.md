@@ -11,6 +11,12 @@ Staff in the jeweller admin get a bell with alerts for:
 | KYC submitted | A customer submits KYC in the app | `customer.kyc` | `/customers/<id>` |
 | Redemption requested | A customer requests a redemption in the app | `redemption.read` | `/maturity?view=queue` |
 | Cash handover to accept | Staff submit a cash handover | `cash.handover.accept` | `/cash-control` |
+| Digital metal purchase | An online digital-metal purchase is credited. Cash taken at the counter is not alerted | `digital-metals.read` | `/digital-metals/purchases` |
+| Digital metal sell | A customer places a sell from the app. Counter sells and cash payouts are not alerted | `digital-metals.read` | `/digital-metals/sells` |
+| Wallet redemption | A customer asks to redeem gold from their wallet | `digital-metals.read` | `/digital-metals/redemption/orders` |
+| Redemption charge paid | The making charge on a wallet redemption is paid online | `digital-metals.read` | `/digital-metals/redemption/orders` |
+| Gold lease started | A customer starts a gold lease in the app. A lease created by staff is not alerted | `gold-lease.read` | `/digital-metals/leases` |
+| Aira sell quote | A visitor sends a sell quote on the Aira Gold website | `customer.read` | `/sell-quotes` |
 
 Branch-scoped roles only see alerts for their own branch (or alerts that have no branch).
 Read state is per staff member. Alerts are kept for 60 days and then removed automatically.

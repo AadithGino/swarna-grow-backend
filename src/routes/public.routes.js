@@ -26,10 +26,14 @@ import * as landingDemoController from "../controllers/landing-demo-request.cont
 import { demoExchangeSessionBody, demoPublicIdParam } from "../validators/demo.validators.js";
 import { landingDemoRequestBody } from "../validators/landing-demo.validators.js";
 import { getPublicLegalPage } from "../services/legal-pages.service.js";
+import * as aira from "../controllers/aira.controller.js";
+import { airaSellQuoteBody } from "../validators/aira.validators.js";
 import { publicLegalPageParams } from "../validators/legal-pages.validators.js";
 
 export const publicRouter = Router(); publicRouter.use(publicRateLimit);
 publicRouter.get("/app-config", asyncHandler(async (_req, res) => sendSuccess(res, await getAppConfig())));
+publicRouter.get("/aira/gold-rate", asyncHandler(aira.publicGoldRate));
+publicRouter.post("/aira/sell-quotes", validate({ body: airaSellQuoteBody }), asyncHandler(aira.publicCreateSellQuote));
 // Backup download page: the emailed link code is the only key (stored hashed; can be turned off).
 publicRouter.get("/backups/:code", loginRateLimit, validate({ params: backupLinkParams }), asyncHandler(dataBackup.publicDetails));
 publicRouter.post("/backups/:code/download", loginRateLimit, validate({ params: backupLinkParams }), asyncHandler(dataBackup.publicDownload));

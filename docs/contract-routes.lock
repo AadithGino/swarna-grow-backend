@@ -88,6 +88,7 @@ GET /admin/ecommerce/courier-cod/orders
 GET /admin/ecommerce/courier-cod/remittance-batches
 GET /admin/ecommerce/courier-cod/remittance-batches/:batchId
 GET /admin/ecommerce/courier-cod/summary
+GET /admin/ecommerce/gold-rates/auto
 GET /admin/ecommerce/gold-rates/current
 GET /admin/ecommerce/gold-rates/history
 GET /admin/ecommerce/notifications
@@ -107,6 +108,7 @@ GET /admin/gold-lease/leases/:leaseId
 GET /admin/gold-lease/returns-due
 GET /admin/gold-lease/settings
 GET /admin/gold-lease/summary
+GET /admin/gold-rate/auto
 GET /admin/gold-rate/current
 GET /admin/gold-rate/history
 GET /admin/gold-rate/notifications
@@ -525,7 +527,9 @@ POST /webhooks/phonepe/:tenantId
 PUT /admin/customers/:customerId/kyc
 PUT /admin/customers/:customerId/nominee
 PUT /admin/ecommerce/booking-policy-assignments
+PUT /admin/ecommerce/gold-rates/auto
 PUT /admin/ecommerce/tax-settings
+PUT /admin/gold-rate/auto
 PUT /admin/settings/data-backup
 PUT /app/profile/kyc
 PUT /platform/tenants/:tenantId/custom-branding
