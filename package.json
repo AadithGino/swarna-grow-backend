@@ -68,6 +68,7 @@
     "seed:raviraj-jewellers": "node --env-file=.env scripts/seed-raviraj-jewellers.js",
     "patch:raviraj-catalog-from-wavoo": "node --env-file=.env scripts/patch-raviraj-catalog-from-wavoo.js",
     "seed:rua-jewellery": "node --env-file=.env scripts/seed-rua-jewellery.js",
+    "seed:nakshatra-jewellers": "node --env-file=.env scripts/seed-nakshatra-jewellers.js",
     "patch:demo-ecommerce-checkout-tax": "node --env-file=.env scripts/patch-demo-ecommerce-checkout-tax.js",
     "patch:demo-ecommerce-stock": "node --env-file=.env scripts/patch-demo-ecommerce-stock.js",
     "generate:almas-branding": "node scripts/generate-almas-branding-assets.js",

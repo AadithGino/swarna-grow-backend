@@ -20,11 +20,40 @@ export function buildFcmV1Message({
   messageType,
   ttlSec = DEFAULT_TTL_SEC,
   collapseKey,
+  iosReturnToApp = false,
 }) {
   const priority = pushPriorityForMessageType(messageType);
   const androidPriority = priority === "high" ? "HIGH" : "NORMAL";
-  const apnsPriority = priority === "high" ? "10" : "5";
+  const apnsPriority = priority === "high" || iosReturnToApp ? "10" : "5";
   const expiration = String(Math.floor(Date.now() / 1000) + ttlSec);
+  const apns = iosReturnToApp
+    ? {
+        headers: {
+          "apns-push-type": "alert",
+          "apns-priority": "10",
+          "apns-expiration": expiration,
+        },
+        payload: {
+          aps: {
+            alert: { title, body },
+            sound: "default",
+            "interruption-level": "time-sensitive",
+          },
+        },
+      }
+    : {
+        headers: {
+          "apns-priority": apnsPriority,
+          "apns-expiration": expiration,
+        },
+        payload: {
+          aps: {
+            ...(priority === "high" ? { "content-available": 1 } : {}),
+            ...(imageUrl ? { "mutable-content": 1 } : {}),
+          },
+        },
+        ...(imageUrl ? { fcm_options: { image: imageUrl } } : {}),
+      };
 
   return {
     token: registrationToken,
@@ -42,19 +71,7 @@ export function buildFcmV1Message({
       ...(collapseKey ? { collapse_key: collapseKey } : {}),
       ...(imageUrl ? { notification: { image: imageUrl } } : {}),
     },
-    apns: {
-      headers: {
-        "apns-priority": apnsPriority,
-        "apns-expiration": expiration,
-      },
-      payload: {
-        aps: {
-          ...(priority === "high" ? { "content-available": 1 } : {}),
-          ...(imageUrl ? { "mutable-content": 1 } : {}),
-        },
-      },
-      ...(imageUrl ? { fcm_options: { image: imageUrl } } : {}),
-    },
+    apns,
     webpush: {
       headers: { TTL: String(ttlSec) },
     },

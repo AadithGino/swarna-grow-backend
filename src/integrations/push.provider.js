@@ -3,6 +3,7 @@ import { logger } from "../config/logger.js";
 import { mapWithConcurrency } from "../lib/concurrency.js";
 import { getFcmAccessToken, resolveFcmConfigForTenant } from "../lib/fcm-config.js";
 import { buildFcmV1Message } from "../lib/fcm-message-build.js";
+import { iosPaymentReturnNotice } from "../lib/ios-payment-return-notice.js";
 import { FcmSendDeferredError } from "../lib/fcm-push-errors.js";
 import { acquireFcmSendQuota } from "../lib/fcm-redis-limiter.js";
 import { effectiveFcmSendChunkSize } from "../lib/fcm-quota-chunk.js";
@@ -169,14 +170,20 @@ async function sendLive({
     void incrementSharedFcmMetric(FcmSharedMetric.SEND_ATTEMPT, batch.length);
 
     const batchOutcomes = await mapWithConcurrency(batch, concurrency, async (device) => {
+      const returnNotice = iosPaymentReturnNotice({
+        platform: device.platform,
+        messageType,
+        paymentMode: data.paymentMode,
+      });
       const messageBody = buildFcmV1Message({
         registrationToken: device.token,
-        title,
-        body,
-        data,
+        title: returnNotice?.title ?? title,
+        body: returnNotice?.body ?? body,
+        data: returnNotice ? { ...data, returnToApp: "1" } : data,
         imageUrl,
         messageType,
         collapseKey,
+        iosReturnToApp: Boolean(returnNotice),
       });
       const result = await sendToDeviceOnce({
         fcmConfig,

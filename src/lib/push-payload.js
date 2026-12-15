@@ -151,6 +151,7 @@ export function buildPushPayload({ message, scheme, payment, tenant }) {
     messageType: type,
     schemeId: scheme?._id ?? message.schemeId ?? "",
     paymentId: payment?._id ?? message.templateParams?.paymentId ?? "",
+    paymentMode: payment?.mode ?? "",
     productId: String(message.templateParams?.productId ?? ""),
     categoryId: String(message.templateParams?.categoryId ?? ""),
     promotionKind: String(message.templateParams?.promotionKind ?? ""),
