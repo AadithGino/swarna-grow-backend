@@ -105,19 +105,27 @@ async function dispatchMessages(messageQueue, owner) {
     "Dispatching message jobs",
   );
 
-  for (const row of batch) {
-    await dispatchOne({
-      model: Message,
-      extraFilter: messageDispatchStatusFilter,
-      row,
-      queue: messageQueue,
-      owner,
-      buildJob: (r) => ({
-        name: r.type,
-        data: { messageId: String(r._id) },
-        jobId: String(r._id),
-      }),
-    });
+  // Bounded concurrency: each row is claim + queue.add + ack (3 round trips), so a serial
+  // loop makes one transactional message wait behind the rest of a large batch.
+  // Rows are claimed independently by lease, so parallel dispatch is safe.
+  const concurrency = Math.max(1, env.MESSAGE_DISPATCH_CONCURRENCY ?? 8);
+  for (let i = 0; i < batch.length; i += concurrency) {
+    const results = await Promise.allSettled(
+      batch.slice(i, i + concurrency).map((row) => dispatchOne({
+        model: Message,
+        extraFilter: messageDispatchStatusFilter,
+        row,
+        queue: messageQueue,
+        owner,
+        buildJob: (r) => ({
+          name: r.type,
+          data: { messageId: String(r._id) },
+          jobId: String(r._id),
+        }),
+      })),
+    );
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) throw failed.reason;
   }
 }
 
@@ -179,6 +187,15 @@ async function dispatchWebhooks(webhookQueue, owner) {
     });
   }
 }
+
+/**
+ * Independent lanes so a slow lane (e.g. a marketing blast in `messages`) never delays a
+ * payment webhook or outbox event. Each lane is lease-based and safe to run concurrently
+ * with itself and with `runDispatchCycle`.
+ */
+export const runWebhookDispatchLane = () => dispatchWebhooks(getQueue("webhooks"), dispatchOwner());
+export const runOutboxDispatchLane = () => dispatchOutbox(getQueue("outbox"), dispatchOwner());
+export const runMessageDispatchLane = () => dispatchMessages(getQueue("messages"), dispatchOwner());
 
 export async function runDispatchCycle() {
   const outboxQueue = getQueue("outbox");

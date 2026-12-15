@@ -255,6 +255,13 @@ export function parseEnv(source = process.env) {
         .int()
         .positive()
         .default(250),
+      /** Wake the dispatch drains on inserts (MongoDB change streams); polling remains the fallback. */
+      DISPATCH_CHANGE_STREAMS_ENABLED: z
+        .string()
+        .default("true")
+        .transform((value) => value !== "false"),
+      DISPATCH_TRIGGER_DEBOUNCE_MS: boundedInt(0, 5_000, 20),
+      MESSAGE_DISPATCH_CONCURRENCY: boundedInt(1, 64, 8),
       MESSAGE_DISPATCH_TENANT_BATCH_SIZE: boundedInt(1, 500, 50),
       MESSAGE_DISPATCH_TENANT_PAGE_SIZE: boundedInt(1, 256, 32),
       MESSAGE_DISPATCH_TENANT_QUERY_CONCURRENCY: boundedInt(1, 16, 4),
