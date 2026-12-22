@@ -97,7 +97,7 @@ export const subscriptionInvoicePdf = async (req, res) => {
     req.auth.tenantId,
     req.params.invoiceId,
   );
-  streamSubscriptionInvoicePdf(res, ctx);
+  await streamSubscriptionInvoicePdf(res, ctx);
 };
 export const upgradeRequest = async (req, res) =>
   sendSuccess(

@@ -377,10 +377,12 @@ export async function retryDigitalMetalDocument(req) {
 
 async function renderPdfBufferFromContext({ tenantId, docType, snapshot, documentNumber = "", customerId }) {
   const snap = snapshot ?? {};
+  const tenant = await Tenant.findById(tenantId).lean();
+  const custId = customerId ?? snap.customerId ?? snap.order?.customerId ?? snap.payout?.customerId;
+  const customer = custId
+    ? await Customer.findOne({ _id: custId, tenantId }).lean()
+    : null;
   if (docType === "METAL_STATEMENT") {
-    const tenant = await Tenant.findById(tenantId).lean();
-    const custId = customerId ?? snap.customerId;
-    const customer = await Customer.findOne({ _id: custId, tenantId }).lean();
     return renderDigitalMetalStatementPdfBuffer({
       tenant,
       customer,
@@ -392,7 +394,7 @@ async function renderPdfBufferFromContext({ tenantId, docType, snapshot, documen
       closingByAsset: snap.closingByAsset ?? [],
     });
   }
-  const docCtx = { documentNumber };
+  const docCtx = { documentNumber, tenant, customer };
   if (docType === "REDEMPTION_CHARGE_RECEIPT") {
     return renderRedemptionChargeReceiptPdf({ ...docCtx, order: snap.order });
   }

@@ -33,8 +33,8 @@ export const statement = async (req, res) => {
   const payments = await Payment.find({ tenantId: req.auth.tenantId, customerId: customer._id })
     .sort({ paidAt: 1, createdAt: 1 })
     .lean();
-  streamCustomerStatementPdf(res, {
-    tenantName: req.tenant.name,
+  await streamCustomerStatementPdf(res, {
+    tenant: req.tenant,
     customer,
     payments,
   });

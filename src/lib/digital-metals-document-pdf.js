@@ -1,80 +1,113 @@
-import PDFDocument from "pdfkit";
 import { formatInrFromPaise, ugToGramsDisplay, sellAcknowledgementPdfRows } from "./digital-metals-document-pdf-fields.js";
+import {
+  collectPdf,
+  createBrandedDoc,
+  drawDocumentClose,
+  drawDocumentHeader,
+  drawInvoiceIntro,
+  drawMetaGrid,
+  finishDocument,
+  loadDocumentBrand,
+} from "./branded-document-pdf.js";
 
-async function renderSimpleDoc(title, rows, documentNumber) {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks = [];
-    doc.on("data", (c) => chunks.push(c));
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-    doc.on("error", reject);
-    doc.fontSize(14).text(title, { underline: true });
-    doc.moveDown(0.5);
-    doc.fontSize(10);
-    if (documentNumber) doc.text(`Document no.: ${documentNumber}`);
-    for (const [k, v] of rows) {
-      doc.text(`${k}: ${v}`, {
-        width: doc.page.width - doc.page.margins.left - doc.page.margins.right,
-      });
-    }
-    doc.fontSize(8).fillColor("#666666").text(
-      "Confidential customer record. Do not share bank account numbers or pickup codes via this document.",
-      doc.page.margins.left,
-      doc.page.height - doc.page.margins.bottom + 8,
-      { width: doc.page.width - doc.page.margins.left - doc.page.margins.right, align: "center" },
-    );
-    doc.end();
+async function renderSimpleDoc({ tenant, customer, title, kicker, rows, documentNumber, note }) {
+  const brand = await loadDocumentBrand(tenant);
+  const header = {
+    title,
+    kicker: kicker ?? "Digital metal",
+    documentNumber,
+  };
+  const doc = createBrandedDoc({ title });
+  const done = collectPdf(doc);
+  drawDocumentHeader(doc, brand, header);
+  drawInvoiceIntro(doc, brand, {
+    leftTitle: "Customer",
+    leftLines: customer
+      ? [
+          customer.name ?? "Customer",
+          customer.mobile,
+          customer.passbookNumber ? `Passbook ${customer.passbookNumber}` : null,
+          customer.customerNumber ? `Customer no. ${customer.customerNumber}` : null,
+        ]
+      : ["Account holder on file"],
+    amountLabel: "Document",
+    amount: "",
+    meta: [
+      ["Document no.", documentNumber || "—"],
+      ["Type", title],
+    ],
   });
+  drawMetaGrid(
+    doc,
+    brand,
+    rows.map(([label, value]) => [label, value ?? "—"]),
+  );
+  await drawDocumentClose(doc, brand, {
+    paymentLines: customer ? [customer.name, customer.mobile] : [],
+    qrText: `${tenant?.code ?? ""}|${documentNumber || title}`,
+    note: note
+      ?? "Confidential customer record. Do not share bank account numbers or pickup codes via this document.",
+  });
+  finishDocument(doc, brand, "Computer-generated digital metal record.");
+  return done;
 }
 
 export function renderRedemptionChargeReceiptPdf(ctx) {
-  const o = ctx.order;
-  return renderSimpleDoc(
-    "Redemption charge receipt",
-    [
+  const o = ctx.order ?? {};
+  return renderSimpleDoc({
+    tenant: ctx.tenant,
+    customer: ctx.customer,
+    title: "Charge receipt",
+    documentNumber: ctx.documentNumber,
+    rows: [
       ["Order", o._id],
       ["Charge total", formatInrFromPaise(o.chargeTotalPaise)],
       ["Metal quantity", ugToGramsDisplay(o.quantityUg)],
       ["Note", "Minting/delivery charge only; metal was purchased separately."],
     ],
-    ctx.documentNumber,
-  );
+  });
 }
 
 export function renderPhysicalHandoverReceiptPdf(ctx) {
-  return renderSimpleDoc(
-    "Physical handover receipt",
-    [
-      ["Event", ctx.event._id],
-      ["Redemption order", ctx.event.redemptionOrderId],
-      ["Quantity (ug)", String(ctx.event.quantityUg)],
-      ["Business date (IST)", ctx.event.businessDate],
-      ["Mode", ctx.event.fulfilmentMode],
+  return renderSimpleDoc({
+    tenant: ctx.tenant,
+    customer: ctx.customer,
+    title: "Handover receipt",
+    documentNumber: ctx.documentNumber,
+    rows: [
+      ["Event", ctx.event?._id],
+      ["Redemption order", ctx.event?.redemptionOrderId],
+      ["Quantity", ugToGramsDisplay(ctx.event?.quantityUg)],
+      ["Business date (IST)", ctx.event?.businessDate],
+      ["Mode", ctx.event?.fulfilmentMode],
     ],
-    ctx.documentNumber,
-  );
+  });
 }
 
 export function renderSellAcknowledgementPdf(ctx) {
-  const o = ctx.order;
-  return renderSimpleDoc(
-    "Digital metal sale acknowledgement",
-    sellAcknowledgementPdfRows(o),
-    ctx.documentNumber,
-  );
+  const o = ctx.order ?? {};
+  return renderSimpleDoc({
+    tenant: ctx.tenant,
+    customer: ctx.customer,
+    title: "Sale acknowledgement",
+    documentNumber: ctx.documentNumber,
+    rows: sellAcknowledgementPdfRows(o),
+  });
 }
 
 export function renderPayoutReceiptPdf(ctx) {
-  const p = ctx.payout;
-  return renderSimpleDoc(
-    "Payout settlement record (staff attested)",
-    [
+  const p = ctx.payout ?? {};
+  return renderSimpleDoc({
+    tenant: ctx.tenant,
+    customer: ctx.customer,
+    title: "Payout receipt",
+    documentNumber: ctx.documentNumber,
+    rows: [
       ["Payout", p._id],
       ["Amount", formatInrFromPaise(p.amountPaise)],
       ["Status", p.status],
       ["Reference", p.settlementReference ?? "Manual evidence on file"],
       ["Note", "Bank details are not reproduced on this document."],
     ],
-    ctx.documentNumber,
-  );
+  });
 }

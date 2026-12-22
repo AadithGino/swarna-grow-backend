@@ -45,7 +45,7 @@ export async function streamCustomerOrderInvoice(req, res) {
     orderId: req.params.orderId,
     customerId: req.auth.id,
   });
-  streamEcommerceOrderInvoicePdf(res, ctx);
+  await streamEcommerceOrderInvoicePdf(res, ctx);
 }
 
 export async function streamAdminOrderInvoice(req, res) {
@@ -55,5 +55,5 @@ export async function streamAdminOrderInvoice(req, res) {
     tenantId: req.auth.tenantId,
     orderId: req.params.orderId,
   });
-  streamEcommerceOrderInvoicePdf(res, ctx);
+  await streamEcommerceOrderInvoicePdf(res, ctx);
 }

@@ -1,24 +1,24 @@
-import PDFDocument from "pdfkit";
+import { formatMetalAssetLabel, ugToGramsDisplay } from "./digital-metals-document-pdf-fields.js";
+import {
+  collectPdf,
+  createBrandedDoc,
+  drawDocumentClose,
+  drawDocumentHeader,
+  drawInvoiceIntro,
+  drawSectionLabel,
+  drawTable,
+  ensureSpace,
+  finishDocument,
+  formatDateTime,
+  loadDocumentBrand,
+} from "./branded-document-pdf.js";
 
-function drawStatementFooter(doc, { documentNumber, pageIndex }) {
-  const y = doc.page.height - doc.page.margins.bottom + 12;
-  doc.fontSize(8).fillColor("#666666");
-  doc.text(
-    `Digital metal statement${documentNumber ? ` · ${documentNumber}` : ""} · Page ${pageIndex}`,
-    doc.page.margins.left,
-    y,
-    { align: "center", width: doc.page.width - doc.page.margins.left - doc.page.margins.right },
-  );
-  doc.fillColor("#000000");
-}
-
-function ensureSpace(doc, state, needed = 48) {
-  const bottom = doc.page.height - doc.page.margins.bottom;
-  if (doc.y + needed <= bottom) return;
-  drawStatementFooter(doc, state);
-  doc.addPage();
-  state.pageIndex += 1;
-  doc.y = doc.page.margins.top;
+function balanceRows(rows) {
+  return (rows ?? []).map((row) => [
+    formatMetalAssetLabel(row.metal, row.finenessPpm),
+    ugToGramsDisplay(row.heldUg),
+    ugToGramsDisplay(row.reservedUg),
+  ]);
 }
 
 export async function renderDigitalMetalStatementPdfBuffer({
@@ -31,57 +31,73 @@ export async function renderDigitalMetalStatementPdfBuffer({
   openingByAsset,
   closingByAsset,
 }) {
-  return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 48, size: "A4" });
-    const chunks = [];
-    const state = { pageIndex: 1, documentNumber: documentNumber ?? "" };
-    doc.on("data", (c) => chunks.push(c));
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-    doc.on("error", reject);
-
-    doc.fontSize(14).text("Digital metal statement", { underline: true });
-    doc.moveDown(0.5);
-    doc.fontSize(10);
-    if (documentNumber) doc.text(`Document no.: ${documentNumber}`);
-    doc.text(`Seller: ${tenant.name ?? tenant._id}`);
-    doc.text(`Customer: ${customer.name ?? customer._id}`);
-    doc.text(`Period (IST): ${fromBusinessDate} to ${toBusinessDate}`);
-    doc.moveDown();
-
-    doc.text("Opening balances (micrograms held / reserved at period start):");
-    for (const row of openingByAsset) {
-      ensureSpace(doc, state, 14);
-      doc.text(
-        `  ${row.metal} ${row.finenessPpm}: held ${row.heldUg} ug, reserved ${row.reservedUg} ug`,
-      );
-    }
-    doc.moveDown();
-    doc.text("Activity:");
-    for (const row of lines) {
-      ensureSpace(doc, state, 14);
-      const when = row.createdAt ? new Date(row.createdAt).toISOString() : "";
-      doc.text(
-        `  ${when} | ${row.entryType} | qty ${row.quantityUgDelta} ug | reserved ${row.reservedUgDelta} ug`,
-        { width: doc.page.width - doc.page.margins.left - doc.page.margins.right },
-      );
-    }
-    doc.moveDown();
-    ensureSpace(doc, state, 40);
-    doc.text("Closing balances (micrograms at period end):");
-    for (const row of closingByAsset) {
-      ensureSpace(doc, state, 14);
-      doc.text(
-        `  ${row.metal} ${row.finenessPpm}: held ${row.heldUg} ug, reserved ${row.reservedUg} ug`,
-      );
-    }
-    doc.moveDown();
-    ensureSpace(doc, state, 36);
-    doc.fontSize(9).text(
-      "Indicative only. Sale value is not a guaranteed redemption price. Reservations reduce available quantity. "
-        + "Balances reflect journal evidence through the stated IST period end only.",
-      { width: doc.page.width - doc.page.margins.left - doc.page.margins.right },
-    );
-    drawStatementFooter(doc, state);
-    doc.end();
+  const brand = await loadDocumentBrand(tenant);
+  const header = {
+    title: "Statement",
+    kicker: "Digital metal",
+    documentNumber,
+  };
+  const doc = createBrandedDoc({ title: "Digital metal statement" });
+  const done = collectPdf(doc);
+  drawDocumentHeader(doc, brand, header);
+  drawInvoiceIntro(doc, brand, {
+    leftTitle: "Customer",
+    leftLines: [
+      customer?.name ?? "Customer",
+      customer?.mobile,
+      customer?.passbookNumber ? `Passbook ${customer.passbookNumber}` : null,
+      customer?.customerNumber ? `Customer no. ${customer.customerNumber}` : null,
+    ],
+    amountLabel: "Period",
+    amount: "",
+    meta: [
+      ["Document no.", documentNumber || "—"],
+      ["From", fromBusinessDate ?? "—"],
+      ["To", toBusinessDate ?? "—"],
+    ],
   });
+
+  const balanceColumns = [
+    { label: "Metal", width: 243 },
+    { label: "Held", width: 140, align: "right" },
+    { label: "Reserved", width: 140, align: "right" },
+  ];
+
+  drawSectionLabel(doc, brand, "Opening balances");
+  drawTable(doc, brand, header, {
+    columns: balanceColumns,
+    rows: balanceRows(openingByAsset).length ? balanceRows(openingByAsset) : [["—", "—", "—"]],
+  });
+
+  drawSectionLabel(doc, brand, "Activity");
+  const activity = (lines ?? []).map((row) => [
+    row.createdAt ? formatDateTime(row.createdAt) : "—",
+    String(row.entryType ?? "—").replaceAll("_", " "),
+    ugToGramsDisplay(row.quantityUgDelta),
+    ugToGramsDisplay(row.reservedUgDelta),
+  ]);
+  drawTable(doc, brand, header, {
+    columns: [
+      { label: "When", width: 150 },
+      { label: "Entry", width: 153 },
+      { label: "Quantity", width: 110, align: "right" },
+      { label: "Reserved", width: 110, align: "right" },
+    ],
+    rows: activity.length ? activity : [["—", "No activity in this period", "—", "—"]],
+  });
+
+  ensureSpace(doc, brand, header, 80);
+  drawSectionLabel(doc, brand, "Closing balances");
+  drawTable(doc, brand, header, {
+    columns: balanceColumns,
+    rows: balanceRows(closingByAsset).length ? balanceRows(closingByAsset) : [["—", "—", "—"]],
+  });
+
+  await drawDocumentClose(doc, brand, {
+    paymentLines: [customer?.name, customer?.mobile],
+    qrText: `${tenant?.code ?? ""}|${documentNumber || "statement"}`,
+    note: "Indicative only. Sale value is not a guaranteed redemption price. Reservations reduce available quantity. Balances reflect journal evidence through the stated IST period end only.",
+  });
+  finishDocument(doc, brand, "Digital metal statement");
+  return done;
 }

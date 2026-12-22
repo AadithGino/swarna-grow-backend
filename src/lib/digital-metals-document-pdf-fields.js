@@ -1,11 +1,28 @@
-function formatMetalAssetLabel(metal, finenessPpm) {
+function formatIstDateTime(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  });
+}
+
+export function formatMetalAssetLabel(metal, finenessPpm) {
   const purity = finenessPpm != null ? `${(Number(finenessPpm) / 1000).toFixed(1)}‰` : "";
   return [String(metal ?? "Metal"), purity].filter(Boolean).join(" ");
 }
 
 export function formatInrFromPaise(paise) {
   if (paise == null || paise === "" || Number.isNaN(Number(paise))) return "—";
-  return `₹${(Number(paise) / 100).toFixed(2)}`;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+  }).format(Number(paise) / 100).replace(/\u00a0/g, " ");
 }
 
 export function ugToGramsDisplay(ug) {
@@ -70,9 +87,9 @@ export function sellAcknowledgementPdfRows(order) {
   ]);
 
   if (order.executedAt) {
-    rows.push(["Sale executed at", new Date(order.executedAt).toISOString()]);
+    rows.push(["Sale executed at", formatIstDateTime(order.executedAt)]);
   } else if (order.confirmedAt) {
-    rows.push(["Quote confirmed at", new Date(order.confirmedAt).toISOString()]);
+    rows.push(["Quote confirmed at", formatIstDateTime(order.confirmedAt)]);
   }
 
   rows.push(["Order status", String(order.status ?? "—")]);

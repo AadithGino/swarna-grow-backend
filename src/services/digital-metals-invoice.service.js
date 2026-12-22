@@ -39,23 +39,7 @@ export async function streamCustomerDigitalMetalBuyInvoice(req, res) {
     orderId: req.params.orderId,
     customerId: req.auth.id,
   });
-  if (ctx.order.invoiceUploadId && ctx.order.invoiceStatus === "READY") {
-    const upload = await Upload.findOne({
-      _id: ctx.order.invoiceUploadId,
-      tenantId: req.auth.tenantId,
-    }).lean();
-    if (upload?.objectKey) {
-      const body = await storageProvider.readObjectBody(upload.objectKey);
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="digital-metal-${ctx.order._id}.pdf"`,
-      );
-      res.send(body);
-      return;
-    }
-  }
-  streamDigitalMetalBuyInvoicePdf(res, ctx);
+  await streamDigitalMetalBuyInvoicePdf(res, ctx);
 }
 
 export async function streamAdminDigitalMetalBuyInvoice(req, res) {
@@ -63,19 +47,7 @@ export async function streamAdminDigitalMetalBuyInvoice(req, res) {
     tenantId: req.auth.tenantId,
     orderId: req.params.orderId,
   });
-  if (ctx.order.invoiceUploadId && ctx.order.invoiceStatus === "READY") {
-    const upload = await Upload.findOne({
-      _id: ctx.order.invoiceUploadId,
-      tenantId: req.auth.tenantId,
-    }).lean();
-    if (upload?.objectKey) {
-      const body = await storageProvider.readObjectBody(upload.objectKey);
-      res.setHeader("Content-Type", "application/pdf");
-      res.send(body);
-      return;
-    }
-  }
-  streamDigitalMetalBuyInvoicePdf(res, ctx);
+  await streamDigitalMetalBuyInvoicePdf(res, ctx);
 }
 
 /** Idempotent invoice artifact generation from immutable order snapshot. */

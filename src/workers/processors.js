@@ -21,7 +21,15 @@ import { finalizeGatewaySuccess } from "../services/finalize-gateway-success.ser
 import { applyTerminalGatewayFailure } from "../services/gateway-terminal-failure.service.js";
 import { buildReportExportRows, exportReportKey, isRawExportType } from "../lib/report-export.js";
 import { exportScopeForWorker } from "../lib/export-authority.js";
-import PDFDocument from "pdfkit";
+import {
+  collectPdf,
+  createBrandedDoc,
+  drawDocumentHeader,
+  drawTable,
+  ensureSpace,
+  finishDocument,
+  loadDocumentBrand,
+} from "../lib/branded-document-pdf.js";
 import {
   recordExportRun,
   recordMessageStatusTransition,
@@ -854,19 +862,31 @@ async function writeRawModelExport(record, tempFile) {
   return rowCount;
 }
 
-async function writePdf(tempFile, title, headers, rows) {
-  const output = createWriteStream(tempFile);
-  const document = new PDFDocument({ margin: 36, size: "A4", layout: headers.length > 6 ? "landscape" : "portrait" });
-  document.pipe(output);
-  document.fontSize(16).text(title);
-  document.moveDown(0.5).fontSize(8).fillColor("#444444").text(headers.join(" | "));
-  document.moveDown(0.5).fillColor("#111111");
-  for (const row of rows) {
-    if (document.y > document.page.height - 48) document.addPage();
-    document.text(row.map((value) => String(value ?? "")).join(" | "), { width: document.page.width - 72 });
-  }
-  document.end();
-  await once(output, "finish");
+async function writePdf(tempFile, title, headers, rows, tenantId) {
+  const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
+  const brand = await loadDocumentBrand(tenant ?? { name: "Swarna Grow" });
+  const landscape = headers.length > 6;
+  const doc = createBrandedDoc({
+    layout: landscape ? "landscape" : "portrait",
+    title,
+  });
+  const done = collectPdf(doc);
+  const header = { title, kicker: "Report", documentNumber: brand.name };
+  drawDocumentHeader(doc, brand, header);
+  const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const colW = Math.max(48, Math.floor(pageWidth / Math.max(headers.length, 1)));
+  const columns = headers.map((label, index) => ({
+    label: String(label),
+    width: index === headers.length - 1 ? pageWidth - colW * (headers.length - 1) : colW,
+  }));
+  const tableRows = rows.length
+    ? rows.map((row) => headers.map((_, index) => String(row[index] ?? "")))
+    : [headers.map(() => "—")];
+  ensureSpace(doc, brand, header, 40);
+  drawTable(doc, brand, header, { columns, rows: tableRows });
+  finishDocument(doc, brand, title);
+  const pdf = await done;
+  await fs.writeFile(tempFile, pdf);
 }
 
 async function writeRawModelPdf(record, tempFile) {
@@ -902,7 +922,7 @@ async function writeRawModelPdf(record, tempFile) {
       );
     }
   }
-  await writePdf(tempFile, `${record.type} export`, headers ?? ["No records"], pdfRows);
+  await writePdf(tempFile, `${record.type} export`, headers ?? ["No records"], pdfRows, record.tenantId);
   return rowCount;
 }
 
@@ -936,7 +956,7 @@ export async function processExport(job) {
       rowCount = format === "PDF" ? await writeRawModelPdf(record, tempFile) : await writeRawModelExport(record, tempFile);
     } else if (exportReportKey(record.type)) {
       const built = await buildReportExportRows(record);
-      if (format === "PDF") await writePdf(tempFile, `${record.type} report`, built.headers, built.rows);
+      if (format === "PDF") await writePdf(tempFile, `${record.type} report`, built.headers, built.rows, record.tenantId);
       else await writeExportCsv(tempFile, built.headers, built.rows);
       rowCount = built.rows.length;
     } else {

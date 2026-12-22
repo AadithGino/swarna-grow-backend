@@ -1,58 +1,99 @@
-import PDFDocument from "pdfkit";
 import { PaymentStatus } from "../constants/enums.js";
 import {
   isPositiveNetContributionPayment,
   netAmountPaiseFromDoc,
   paymentNetFieldsFromDoc,
 } from "./payment-net-aggregation.js";
+import {
+  collectPdf,
+  createBrandedDoc,
+  drawDocumentClose,
+  drawDocumentHeader,
+  drawInvoiceIntro,
+  drawTable,
+  drawTotals,
+  finishDocument,
+  formatDate,
+  formatInr,
+  loadDocumentBrand,
+  sendPdf,
+} from "./branded-document-pdf.js";
 
 function includeInStatementPdf(payment) {
   if (payment?.status === PaymentStatus.REVERSED) return true;
   return isPositiveNetContributionPayment(payment);
 }
 
-function formatInr(paise) {
-  return (paise / 100).toFixed(2);
-}
+export async function renderCustomerStatementPdfBuffer({ tenant, customer, payments }) {
+  const brand = await loadDocumentBrand(tenant);
+  const header = {
+    title: "Statement",
+    kicker: "Gold scheme",
+    documentNumber: customer.passbookNumber ?? customer.customerNumber,
+  };
+  const doc = createBrandedDoc({ title: "Customer statement" });
+  const done = collectPdf(doc);
+  drawDocumentHeader(doc, brand, header);
+  drawInvoiceIntro(doc, brand, {
+    leftTitle: "Customer",
+    leftLines: [
+      customer.name,
+      customer.mobile,
+      customer.passbookNumber ? `Passbook ${customer.passbookNumber}` : null,
+      customer.customerNumber ? `Customer no. ${customer.customerNumber}` : null,
+    ],
+    amountLabel: "Statement",
+    amount: "",
+    meta: [
+      ["Customer no.", customer.customerNumber],
+    ],
+  });
 
-function formatDate(payment) {
-  const value = payment.paidAt ?? payment.createdAt;
-  if (!value) return "—";
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toISOString().slice(0, 10);
-}
-
-export function streamCustomerStatementPdf(res, { tenantName, customer, payments }) {
-  const doc = new PDFDocument({ margin: 48 });
-  res.setHeader("Content-Type", "application/pdf");
-  res.setHeader(
-    "Content-Disposition",
-    `attachment; filename="${customer.customerNumber}-statement.pdf"`,
-  );
-  doc.pipe(res);
-  doc.fontSize(20).text(tenantName).fontSize(14).text("Customer statement").moveDown();
-  doc.text(`${customer.name} · ${customer.customerNumber}`).moveDown();
-  doc.fontSize(9).text(
-    "Date        Receipt           Gross     Refunded    Net retained   Mode        Status",
-  );
-  doc.moveDown(0.5);
+  const rows = [];
   let netTotal = 0;
-  for (const payment of payments) {
+  for (const payment of payments ?? []) {
     if (!includeInStatementPdf(payment)) continue;
     const net = paymentNetFieldsFromDoc(payment);
     if (isPositiveNetContributionPayment(payment)) {
       netTotal += net.netAmountPaise;
     }
-    doc.fontSize(9).text(
-      `${formatDate(payment).padEnd(12)} ${String(payment.receiptNumber ?? "—").slice(0, 16).padEnd(17)} `
-      + `${formatInr(net.grossAmountPaise).padStart(8)} ${formatInr(net.refundedAmountPaise).padStart(10)} `
-      + `${formatInr(net.netAmountPaise).padStart(13)} ${String(payment.mode ?? "—").padEnd(11)} ${payment.status ?? ""}`,
-    );
+    rows.push([
+      formatDate(payment.paidAt ?? payment.createdAt),
+      payment.receiptNumber ?? "—",
+      formatInr(net.grossAmountPaise),
+      formatInr(net.refundedAmountPaise),
+      formatInr(net.netAmountPaise),
+      String(payment.mode ?? "—").replaceAll("_", " "),
+      payment.status ?? "",
+    ]);
   }
-  doc.moveDown();
-  doc.fontSize(10).text(`Net retained total: ₹${formatInr(netTotal)}`);
-  doc.end();
+
+  drawTable(doc, brand, header, {
+    columns: [
+      { label: "Date", width: 72 },
+      { label: "Receipt", width: 108 },
+      { label: "Gross", width: 68, align: "right" },
+      { label: "Refunded", width: 68, align: "right" },
+      { label: "Net", width: 68, align: "right" },
+      { label: "Mode", width: 79 },
+      { label: "Status", width: 60 },
+    ],
+    rows: rows.length ? rows : [["—", "No payments", "—", "—", "—", "—", "—"]],
+  });
+
+  drawTotals(doc, brand, header, [], ["Net retained total", formatInr(netTotal)]);
+  await drawDocumentClose(doc, brand, {
+    paymentLines: [customer.name, customer.mobile, customer.passbookNumber],
+    qrText: `${tenant?.code ?? ""}|${customer.customerNumber}|statement`,
+    note: "Amounts are shown in Indian rupees. Reversed payments stay on the statement for the audit trail.",
+  });
+  finishDocument(doc, brand, "Customer payment statement");
+  return done;
+}
+
+export async function streamCustomerStatementPdf(res, ctx) {
+  const pdf = await renderCustomerStatementPdfBuffer(ctx);
+  sendPdf(res, pdf, `${ctx.customer.customerNumber}-statement.pdf`);
 }
 
 export function statementNetTotalPaise(payments) {

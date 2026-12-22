@@ -1,9 +1,10 @@
-import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import { Payment, PaymentIntent, PaymentLink } from "../models/index.js";
 import { errors } from "../lib/app-error.js";
 import { isOverlappingFeatureEnabled } from "../lib/feature-entitlements.js";
 import { paymentReceiptExtraLines } from "../lib/payment-gold-dto.js";
+import { normalizeHex, sendPdf } from "../lib/branded-document-pdf.js";
+import { renderSchemePaymentReceiptPdfBuffer } from "../lib/scheme-payment-receipt-pdf.js";
 import { sendList, sendSuccess } from "../lib/response.js";
 import * as payments from "../services/payment.service.js";
 export const record = async (req, res) =>
@@ -79,30 +80,11 @@ function escapeSvgText(value) {
 
 export const receipt = async (req, res) => {
   const payment = await payments.getPayment(req);
-  const doc = new PDFDocument({ size: "A5", margin: 36 });
-  res.setHeader("Content-Type", "application/pdf");
-  res.setHeader(
-    "Content-Disposition",
-    `attachment; filename="${payment.receiptNumber}.pdf"`,
-  );
-  doc.pipe(res);
-  doc
-    .fontSize(18)
-    .text(req.tenant.name)
-    .fontSize(13)
-    .text("Payment receipt")
-    .moveDown();
-  doc
-    .fontSize(11)
-    .text(`Receipt: ${payment.receiptNumber}`)
-    .text(`Date: ${new Date(payment.paidAt).toLocaleString("en-IN")}`)
-    .text(`Amount: INR ${(payment.amountPaise / 100).toFixed(2)}`)
-    .text(`Mode: ${payment.mode}`)
-    .text(`Status: ${payment.status}`);
-  for (const line of paymentReceiptExtraLines(payment)) {
-    doc.text(line);
-  }
-  doc.end();
+  const pdf = await renderSchemePaymentReceiptPdfBuffer({
+    tenant: req.tenant,
+    payment,
+  });
+  sendPdf(res, pdf, `${payment.receiptNumber}.pdf`);
 };
 
 export const passbookImage = async (req, res) => {
@@ -131,9 +113,10 @@ export const passbookImage = async (req, res) => {
     })
     .join("");
   const height = Math.max(320, 120 + lines.length * 44);
+  const primary = normalizeHex(req.tenant?.branding?.primaryColor, "#730321");
   const png = await sharp(
     Buffer.from(
-      `<svg width="760" height="${height}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" rx="24" fill="#fcf6ee"/><text x="48" y="40" font-size="18" fill="#730321">${escapeSvgText(req.tenant.name)}</text>${svgLines}</svg>`,
+      `<svg width="760" height="${height}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" rx="24" fill="#fcf6ee"/><text x="48" y="40" font-size="18" fill="${escapeSvgText(primary)}">${escapeSvgText(req.tenant.branding?.displayName || req.tenant.name)}</text>${svgLines}</svg>`,
     ),
   )
     .png()
