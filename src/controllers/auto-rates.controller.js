@@ -5,7 +5,9 @@ import { sendSuccess } from "../lib/response.js";
 import {
   applyAutoRatesForTenant,
   describeAutoRates,
+  describeDigitalMetalsAutoRates,
   saveAutoRateSection,
+  saveDigitalMetalsAutoRates,
 } from "../services/auto-rates.service.js";
 
 export const getAutoRates = async (req, res) => sendSuccess(res, await describeAutoRates(req.auth.tenantId));
@@ -20,4 +22,16 @@ export const putAutoRates = (section) => async (req, res) => {
   await saveAutoRateSection(req, section, req.body);
   const applied = req.body.enabled ? await applyAutoRatesForTenant(req.auth.tenantId) : null;
   return sendSuccess(res, { ...(await describeAutoRates(req.auth.tenantId)), applied: applied?.[section] ?? null });
+};
+
+export const getDigitalMetalsAutoRates = async (req, res) =>
+  sendSuccess(res, await describeDigitalMetalsAutoRates(req.auth.tenantId));
+
+export const putDigitalMetalsAutoRates = async (req, res) => {
+  await saveDigitalMetalsAutoRates(req, req.body);
+  const applied = req.body.enabled ? await applyAutoRatesForTenant(req.auth.tenantId) : null;
+  return sendSuccess(res, {
+    ...(await describeDigitalMetalsAutoRates(req.auth.tenantId)),
+    applied: applied?.digitalMetals ?? null,
+  });
 };

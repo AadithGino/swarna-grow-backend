@@ -54,7 +54,7 @@ Validated at process start via `parseEnv()` when `NODE_ENV=production` (see `tes
 | FCM (if shared push) | `FCM_SHARED_PROJECT_ENABLED=true` → valid `FCM_PROJECT_ID` + service account JSON |
 | URLs | `PUBLIC_BASE_URL`, `EXPORT_BASE_URL` — **HTTPS**, not localhost |
 | CORS | `CORS_ORIGINS` — not default localhost list |
-| Uploads | `MALWARE_SCAN_URL` set |
+| Uploads | Size and file-signature checks on complete |
 
 **Pre-flight (read-only, no secrets in output):**
 

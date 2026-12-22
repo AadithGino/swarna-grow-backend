@@ -60,6 +60,7 @@ GET /admin/digital-metals/payouts/:payoutId
 GET /admin/digital-metals/payouts/:payoutId/receipt.pdf
 GET /admin/digital-metals/procurement/entries
 GET /admin/digital-metals/procurement/entries/:id
+GET /admin/digital-metals/rates/auto
 GET /admin/digital-metals/rates/current
 GET /admin/digital-metals/rates/history
 GET /admin/digital-metals/redemption/catalogue
@@ -527,6 +528,7 @@ POST /webhooks/phonepe/:tenantId
 PUT /admin/customers/:customerId/kyc
 PUT /admin/customers/:customerId/nominee
 PUT /admin/ecommerce/booking-policy-assignments
+PUT /admin/digital-metals/rates/auto
 PUT /admin/ecommerce/gold-rates/auto
 PUT /admin/ecommerce/tax-settings
 PUT /admin/gold-rate/auto

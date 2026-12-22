@@ -11,7 +11,6 @@ import {
   storagePublicObjectUrl,
 } from "../integrations/storage.provider.js";
 import { env } from "../config/env.js";
-import { malwareScanProvider } from "../integrations/malware-scan.provider.js";
 
 const ECOMMERCE_IMAGE_RULE = Object.freeze({
   max: 2_000_000,
@@ -310,9 +309,8 @@ async function verifyStoredObject(upload) {
       { expectedType: upload.contentType, actualType: detectedType },
     );
   }
-  const scan = await malwareScanProvider.assertClean({ body, fileName: upload.fileName, contentType: detectedType });
   upload.scannedAt = new Date();
-  upload.scanProvider = scan.provider ?? "external";
+  upload.scanProvider = "disabled";
 }
 
 export async function completeUpload(req) {

@@ -327,7 +327,7 @@ adminEcommerceRouter.get(
   "/ecommerce/gold-rates/current",
   ...guarded(Permission.ECOMMERCE_READ, asyncHandler(controller.goldRatesCurrent)),
 );
-// Follow the AKGSMA board for store rates (18K and 22K).
+// Follow the AKGSMA board or Nebula city rates for store rates.
 adminEcommerceRouter.get(
   "/ecommerce/gold-rates/auto",
   ...guarded(Permission.ECOMMERCE_READ, asyncHandler(autoRates.getAutoRates)),

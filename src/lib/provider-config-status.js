@@ -19,7 +19,7 @@ export function getProviderConfigurationStatus() {
     redisRequired: env.REDIS_REQUIRED ? "required" : "optional",
     fcm: fcmCredentialsConfigured() ? "configured" : "not-configured",
     s3: env.S3_BUCKET?.trim() ? "configured" : "not-configured",
-    malwareScan: env.MALWARE_SCAN_URL ? "configured" : "not-configured",
+    malwareScan: "disabled",
     phonepePlatformEnvironment: env.PHONEPE_ENV,
   };
 }

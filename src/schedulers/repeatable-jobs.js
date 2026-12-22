@@ -35,5 +35,6 @@ export const schedulerRepeatableJobs = [
   job(QueueKind.SCHEDULER, "gateway-settlement-daily", { pattern: "35 0 * * *", tz: "Asia/Kolkata" }, "gateway-settlement"),
   // Emailed data backups: daily, Mondays (weekly) or the 1st (monthly), at 5:00 AM IST.
   job(QueueKind.SCHEDULER, "auto-rates-sync", { pattern: "*/10 8-20 * * *", tz: "Asia/Kolkata" }, "auto-rates-sync"),
+  job(QueueKind.SCHEDULER, "nebula-rates-sync", { pattern: "*/10 8-22 * * *", tz: "Asia/Kolkata" }, "nebula-rates-sync"),
   job(QueueKind.SCHEDULER, "data-backup-daily", { pattern: "0 5 * * *", tz: "Asia/Kolkata" }, "data-backup-enqueue"),
 ];

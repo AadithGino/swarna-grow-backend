@@ -130,7 +130,7 @@ const ecommerceGoldRateSchema = new mongoose.Schema(
     purity: enumField(EcommerceGoldPurity, { required: true }),
     ratePerGramPaise: integerField({ required: true, min: 1 }),
     effectiveAt: { type: Date, required: true },
-    /** "AKGSMA_AUTO" when written from the association board; empty for rates staff typed in. */
+    /** "AKGSMA_AUTO" or "NEBULA_AUTO" when written automatically; empty for rates staff typed in. */
     source: String,
     /** Board price before the jeweller's margin (auto rates only). */
     marketRatePerGramPaise: optionalIntegerField({ min: 1 }),

@@ -791,13 +791,14 @@ There are **three separate rate systems**:
 | Ecommerce rates | `EcommerceGoldRate`: per purity, `effectiveAt` | Ecommerce pricing |
 | Digi Gold rates | `DigitalMetalRateVersion`: buy and sell rates | Digital metals, gold leasing |
 
-**Auto-rates** (`src/services/auto-rates.service.js`, `docs/auto-rates.md`) run as job `auto-rates-sync` every 10 minutes from 08:00 to 20:50 IST:
+**Auto-rates** (`src/services/auto-rates.service.js`, `docs/auto-rates.md`) keep AKGSMA and add Nebula city rates:
 
-- The AKGSMA board is fetched once for all tenants and used only if it is dated today and moved no more than 10%.
-- For each opted-in tenant, rows are written with `source: AKGSMA_AUTO` plus an optional margin. A **manual rate for today is never overwritten**.
-- Settings live in `tenant.settings.autoRates.{scheme,ecommerce}`. Digital metals are out of scope.
-- Rate-change pushes go through `gold-rate-notification.service.js`.
-- **Tests**: `auto-rates`, `gold-rate-history`, `gold-rate-notification*`.
+- `auto-rates-sync` still runs every 10 minutes from 08:00 to 20:50 IST for tenants that stay on the AKGSMA board.
+- `nebula-rates-sync` runs every 10 minutes from 08:00 to 22:50 IST. The jeweller picks a city (default Ernakulam) and how often their own rate is rewritten. Stored Nebula prices are before GST.
+- Scheme uses 22K. The store can follow 18K/22K from either source, and 24K from Nebula. Digital gold can follow Nebula 24K; silver stays manual.
+- Rows are written with `source: AKGSMA_AUTO` or `NEBULA_AUTO` plus an optional margin. A **manual rate for today is never overwritten**.
+- Settings live in `tenant.settings.autoRates`. Rate-change pushes go through `gold-rate-notification.service.js`. Nebula pushes at most once a day.
+- **Tests**: `auto-rates`, `nebula-auto-rates`, `gold-rate-history`, `gold-rate-notification*`.
 
 ### 12.4 AI assistant ("Sidekick")
 
@@ -831,10 +832,10 @@ There are **three separate rate systems**:
 
 ### 12.8 Uploads and storage
 
-- **Flow**: presign → PUT bytes (directly to S3, or proxied through `/…/uploads/:id/content` to avoid bucket CORS) → complete (malware scan in live mode) → attach.
-- **Files**: `upload.service.js` (purpose allow-lists and size limits), `src/integrations/storage.provider.js`, `malware-scan.provider.js`, the `Upload` model.
+- **Flow**: presign → PUT bytes (directly to S3, or proxied through `/…/uploads/:id/content` to avoid bucket CORS) → complete (size and file-signature checks) → attach.
+- **Files**: `upload.service.js` (purpose allow-lists and size limits), `src/integrations/storage.provider.js`, the `Upload` model.
 - **Surfaces**: admin settings, ecommerce catalogue, push images, staff KYC, customer app, platform demo.
-- **Live mode** needs `MALWARE_SCAN_URL`; without it, complete fails with `MALWARE_SCANNER_UNAVAILABLE`.
+- Complete does not call an external malware scanner.
 
 ### 12.9 Grievances, search, legal pages, branding
 

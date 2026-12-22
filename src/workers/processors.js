@@ -1046,6 +1046,10 @@ export async function processScheduler(job) {
     const { runAutoRateSync } = await import("../services/auto-rates.service.js");
     return runAutoRateSync({ now });
   }
+  if (job.name === "nebula-rates-sync") {
+    const { runNebulaRateSync } = await import("../services/auto-rates.service.js");
+    return runNebulaRateSync({ now });
+  }
   if (job.name === "gateway-settlement") {
     const { runDailyGatewaySettlementBatch } = await import("../services/gateway-settlement.service.js");
     await runDailyGatewaySettlementBatch();

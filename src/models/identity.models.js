@@ -217,11 +217,14 @@ const tenantSchema = new mongoose.Schema({
       updatedAt: Date,
       updatedBy: String,
     },
-    /** Follow the AKGSMA board for scheme (22K) and store (18K/22K) rates. Off until the jeweller opts in. */
+    /** Follow the AKGSMA board or Nebula city rates. Off until the jeweller opts in. */
     autoRates: {
+      city: { type: String, default: "Ernakulam" },
       scheme: {
         enabled: { type: Boolean, default: false },
         notify: { type: Boolean, default: false },
+        source: { type: String, enum: ["AKGSMA", "NEBULA"], default: "AKGSMA" },
+        interval: { type: String, enum: ["EVERY_10_MIN", "EVERY_30_MIN", "HOURLY", "EVERY_6_HOURS", "EVERY_12_HOURS", "DAILY"], default: "DAILY" },
         adjustment: {
           type: { type: String, enum: ["NONE", "PERCENT", "PER_GRAM"], default: "NONE" },
           bps: { type: Number, default: 0 },
@@ -231,8 +234,24 @@ const tenantSchema = new mongoose.Schema({
       ecommerce: {
         enabled: { type: Boolean, default: false },
         notify: { type: Boolean, default: false },
+        source: { type: String, enum: ["AKGSMA", "NEBULA"], default: "AKGSMA" },
+        interval: { type: String, enum: ["EVERY_10_MIN", "EVERY_30_MIN", "HOURLY", "EVERY_6_HOURS", "EVERY_12_HOURS", "DAILY"], default: "HOURLY" },
         purities: { type: [String], default: undefined },
         adjustment: {
+          type: { type: String, enum: ["NONE", "PERCENT", "PER_GRAM"], default: "NONE" },
+          bps: { type: Number, default: 0 },
+          paisePerGram: { type: Number, default: 0 },
+        },
+      },
+      digitalMetals: {
+        enabled: { type: Boolean, default: false },
+        interval: { type: String, enum: ["EVERY_10_MIN", "EVERY_30_MIN", "HOURLY", "EVERY_6_HOURS", "EVERY_12_HOURS", "DAILY"], default: "EVERY_10_MIN" },
+        buyAdjustment: {
+          type: { type: String, enum: ["NONE", "PERCENT", "PER_GRAM"], default: "NONE" },
+          bps: { type: Number, default: 0 },
+          paisePerGram: { type: Number, default: 0 },
+        },
+        sellAdjustment: {
           type: { type: String, enum: ["NONE", "PERCENT", "PER_GRAM"], default: "NONE" },
           bps: { type: Number, default: 0 },
           paisePerGram: { type: Number, default: 0 },

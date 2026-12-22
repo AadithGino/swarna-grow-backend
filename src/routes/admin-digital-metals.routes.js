@@ -36,7 +36,9 @@ import {
   digitalMetalsCounterSellBody,
   digitalMetalsSellCashPayoutBody,
 } from "../validators/digital-metals.validators.js";
+import { autoRatesDigitalMetalsBody } from "../validators/auto-rates.validators.js";
 import * as controller from "../controllers/digital-metals.controller.js";
+import * as autoRates from "../controllers/auto-rates.controller.js";
 
 export const adminDigitalMetalsRouter = Router();
 
@@ -66,6 +68,21 @@ adminDigitalMetalsRouter.patch(
     validate({ body: digitalMetalsSettingsPatchBody }),
     idempotent,
     asyncHandler(controller.patchAdminSettings),
+  ),
+);
+
+adminDigitalMetalsRouter.get(
+  "/digital-metals/rates/auto",
+  ...guarded(Permission.DIGITAL_METALS_READ, asyncHandler(autoRates.getDigitalMetalsAutoRates)),
+);
+
+adminDigitalMetalsRouter.put(
+  "/digital-metals/rates/auto",
+  ...guarded(
+    Permission.DIGITAL_METALS_RATES_WRITE,
+    validate({ body: autoRatesDigitalMetalsBody }),
+    idempotent,
+    asyncHandler(autoRates.putDigitalMetalsAutoRates),
   ),
 );
 

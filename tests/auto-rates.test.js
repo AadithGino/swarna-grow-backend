@@ -47,8 +47,16 @@ test("margin math keeps integer paise and never goes below one paisa", () => {
   assert.equal(adjustedRatePaise(0, { type: "NONE" }), null);
   assert.equal(adjustedRatePaise(1, { type: "PER_GRAM", paisePerGram: -100_000 }), null);
   assert.equal(rateSourceKind(AUTO_RATE_SOURCE), "AKGSMA_AUTO");
+  assert.equal(rateSourceKind("NEBULA_AUTO"), "NEBULA_AUTO");
   assert.equal(rateSourceKind(undefined), "MANUAL");
-  assert.deepEqual(autoRateSettingsOf({}).scheme, { enabled: false, notify: false, adjustment: { type: "NONE", bps: 0, paisePerGram: 0 } });
+  assert.deepEqual(autoRateSettingsOf({}).scheme, {
+    enabled: false,
+    notify: false,
+    source: "AKGSMA",
+    interval: "EVERY_10_MIN",
+    adjustment: { type: "NONE", bps: 0, paisePerGram: 0 },
+  });
+  assert.equal(autoRateSettingsOf({}).city, "Ernakulam");
 });
 
 test("a tenant that has not opted in gets no rate", async () => {
@@ -132,11 +140,15 @@ test("store rates update only for the chosen purities, and never 24K", async () 
 });
 
 test("the customer push goes out only when the jeweller opted in to it", async () => {
+  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const [year, month, day] = today.split("-");
+  const now = new Date(`${today}T12:00:00+05:30`);
+  const html = boardHtml({ date: `${day}/${month}/${year}` });
   const quiet = await seedTenantUser();
   await optIn(quiet.tenant._id, { scheme: { enabled: true, notify: false, adjustment: { type: "NONE" } } });
   const loud = await seedTenantUser({ mobile: "+919888877700" });
   await optIn(loud.tenant._id, { scheme: { enabled: true, notify: true, adjustment: { type: "NONE" } } });
-  await runAutoRateSync({ now: NOON_IST, fetchImpl: stubFetch(boardHtml()) });
+  await runAutoRateSync({ now, fetchImpl: stubFetch(html) });
   assert.equal(await EcommercePromotionCampaign.countDocuments({ tenantId: quiet.tenant._id }), 0);
   assert.equal(await EcommercePromotionCampaign.countDocuments({ tenantId: loud.tenant._id }), 1);
 });

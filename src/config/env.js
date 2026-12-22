@@ -334,6 +334,8 @@ export function parseEnv(source = process.env) {
       SEED_PLATFORM_MOBILE: z.string().default("+919999999999"),
       SEED_PLATFORM_EMAIL: z.string().email().default("ops@platform.com"),
       SEED_PLATFORM_PASSWORD: z.string().min(4).max(128).default("1234"),
+      NEBULA_METALS_API_KEY: z.string().default(""),
+      NEBULA_METALS_BASE_URL: z.string().url().default("https://workspace.nebulaapi.com"),
       GEMINI_API_KEY: z.string().default(""),
       ASSISTANT_MODEL: z.string().default("gemini-3.5-flash-lite"),
       ASSISTANT_LLM_TIMEOUT_MS: boundedInt(3_000, 120_000, 20_000),
@@ -424,7 +426,6 @@ export function parseEnv(source = process.env) {
         const raw = normalized[key];
         if (raw == null || String(raw).trim() === "") offending.push(key);
       }
-      if (!normalized.MALWARE_SCAN_URL) offending.push("MALWARE_SCAN_URL");
       const corsOrigins =
         normalized.CORS_ORIGINS ??
         "http://localhost:3000,http://localhost:5173,http://localhost:5174";

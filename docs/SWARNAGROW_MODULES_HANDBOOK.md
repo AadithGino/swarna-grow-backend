@@ -28,7 +28,7 @@
 - [Module 17: Digital Metals — Entitlement, Rates, Wallets, Ledger & Buy Flow](#module-17-digital-metals--entitlement-rates-wallets-ledger--buy-flow)
 - [Module 18: Digital Metals — Sell Flow, Payouts, Physical Redemption, Hedge Book & Operations](#module-18-digital-metals--sell-flow-payouts-physical-redemption-hedge-book--operations)
 - [Module 19: Gold Leasing](#module-19-gold-leasing)
-- [Module 20: Gold Rates, AKGSMA Auto-Rates & Aira Gold Board / Sell Quotes](#module-20-gold-rates-akgsma-auto-rates--aira-gold-board--sell-quotes)
+- [Module 20: Gold Rates, AKGSMA Auto-Rates, Nebula City Rates & Aira Gold Board / Sell Quotes](#module-20-gold-rates-akgsma-auto-rates-nebula-city-rates--aira-gold-board--sell-quotes)
 - [Module 21: AI Assistant ("Sidekick")](#module-21-ai-assistant-sidekick)
 - [Module 22: Analytics, Dashboards, Reports & Async Exports](#module-22-analytics-dashboards-reports--async-exports)
 - [Module 23: Branded PDF Document Engine](#module-23-branded-pdf-document-engine)
@@ -522,7 +522,7 @@ Jeweller-backed digital gold and silver (`GOLD`, `SILVER`, keyed by `(metal, fin
 
 ### Core Flows & Invariants
 - **Units:** Strictly **`quantityUg` (micrograms)** and integer **paise**. Never confuse with scheme `mg`.
-- **Rates:** Manually published `DigitalMetalRateVersion` (rejects `sellRate > buyRate`). No fallback to scheme/ecommerce rates; auto-rates do not touch digital metals. Stale rate → `STALE_RATE`.
+- **Rates:** Manually published `DigitalMetalRateVersion` (rejects `sellRate > buyRate`). Digital gold can also follow the chosen Nebula city **24K** rate, before GST, with buy/sell margins (`GET/PUT /admin/digital-metals/rates/auto`). Silver stays manual. A rate published by hand today still wins. Stale rate → `STALE_RATE`.
 - **Wallet & Journal (`digital-metals-ledger.service.js`):** One `DigitalMetalWallet` per `(tenantId, customerId, metal, finenessPpm)` tracking `heldUg`, `reservedUg`, `pendingBuyUg`. `DigitalMetalJournal` is immutable with unique `(walletId, sequence)` and unique `idempotencyKey`. Spending always follows **reserve → commit** (FIFO lots).
 - **Buy Flow:** `POST /app/digital-metals/quotes/buy` (`BUDGET_INR` or `QUANTITY_UG`, 900s TTL) → `POST /app/digital-metals/buy-orders` (created as **`PAYMENT_PENDING`**, despite schema default `QUOTE_ACCEPTED`) → `POST .../payment-intents` (`dmpay_`) → PhonePe → `finalizeDigitalMetalBuyPaymentSuccess` (`PAYMENT_VERIFIED` → `CREDITED` once; duplicate/late goes to `REFUND_REVIEW`) → outbox generates branded invoice PDF (`invoiceStatus: READY`) + customer push + staff bell alert.
 
@@ -571,10 +571,10 @@ Requires plan feature `goldLease` (off by default, toggled via `POST /platform/t
 
 ---
 
-## Module 20: Gold Rates, AKGSMA Auto-Rates & Aira Gold Board / Sell Quotes
+## Module 20: Gold Rates, AKGSMA Auto-Rates, Nebula City Rates & Aira Gold Board / Sell Quotes
 
 ### Purpose & Domain
-Manages SwarnaGrow's **three separate gold rate systems**, optional automated scraping of the AKGSMA Kerala gold board, and the public Aira Gold website rate board & sell-quote intake.
+Manages SwarnaGrow's **three separate gold rate systems**, optional automated scraping of the AKGSMA Kerala gold board, optional Nebula city rates as an add-on, and the public Aira Gold website rate board & sell-quote intake.
 
 ### Three Separate Rate Systems
 | System | Model | Granularity | Used By |
@@ -586,14 +586,15 @@ Manages SwarnaGrow's **three separate gold rate systems**, optional automated sc
 ### Key Files
 - **Routes:** `src/routes/admin-config.routes.js` (`/admin/gold-rate*`), `src/routes/admin-aira.routes.js` (`/admin/aira/sell-quotes*`), `src/routes/public.routes.js` (`/public/aira/*`)
 - **Controllers:** `src/controllers/auto-rates.controller.js`, `src/controllers/aira.controller.js`
-- **Services:** `src/services/auto-rates.service.js`, `src/services/aira-gold.service.js`, `src/services/gold-rate-notification.service.js`
-- **Libs & Middleware:** `src/lib/akgsma-board.js`, `src/lib/auto-rates.js`, `src/lib/aira-sell-quote.js`, `src/lib/daily-22k-history.js`, `src/middlewares/aira.middleware.js`
-- **Models:** `AiraGoldBoardReading` (global, no `tenantId`), `AiraSellQuote` (`src/models/aira.models.js`)
+- **Services:** `src/services/auto-rates.service.js`, `src/services/nebula-metals.service.js`, `src/services/aira-gold.service.js`, `src/services/gold-rate-notification.service.js`
+- **Libs & Middleware:** `src/lib/akgsma-board.js`, `src/lib/nebula-metals.js`, `src/lib/auto-rates.js`, `src/lib/aira-sell-quote.js`, `src/lib/daily-22k-history.js`, `src/middlewares/aira.middleware.js`
+- **Models:** `AiraGoldBoardReading` (global, no `tenantId`), `NebulaMetalRateReading`, `AiraSellQuote` (`src/models/aira.models.js`, `src/models/nebula.models.js`)
 
 ### Core Rules
-- **Auto-Rates (`auto-rates-sync`, every 10m 08:00–20:50 IST):** Fetches AKGSMA board once globally; accepts only if dated today and price delta `<= 10%`. Writes `source: AKGSMA_AUTO` (+ optional tenant margin) for opted-in tenants (`tenant.settings.autoRates.{scheme,ecommerce}`). **Never overwrites a manual rate entered for today.** Digital metals are out of scope.
+- **AKGSMA auto-rates (`auto-rates-sync`, every 10m 08:00–20:50 IST):** Fetches AKGSMA board once globally; accepts only if dated today and price delta `<= 10%`. Writes `source: AKGSMA_AUTO` (+ optional tenant margin) for opted-in tenants that kept the AKGSMA source. **Never overwrites a manual rate entered for today.**
+- **Nebula city rates (`nebula-rates-sync`, every 10m 08:00–22:50 IST):** Add-on next to AKGSMA. Jeweller picks a city (default Ernakulam) and an apply interval. Stores **pre-GST** prices. Scheme uses 22K; store can use 18K/22K/24K; digital gold uses 24K. Writes `source: NEBULA_AUTO`. Needs `NEBULA_METALS_API_KEY`.
 - **Aira Gold Board (open CORS):** `GET /public/aira/gold-rate` (15-min refresh throttle; falls back to last stored board as stale on parse failure). `POST /public/aira/sell-quotes` ties to tenant code `AIRA`, applies a fixed 3% service charge, and fires a staff alert. Admin list/contact gated by `requireAiraTenant()`.
-- **Tests:** `tests/auto-rates.test.js`, `tests/aira-gold-board.test.js`, `tests/gold-rate-*.test.js`.
+- **Tests:** `tests/auto-rates.test.js`, `tests/nebula-auto-rates.test.js`, `tests/aira-gold-board.test.js`, `tests/gold-rate-*.test.js`.
 
 ---
 
@@ -687,8 +688,8 @@ Delivers transactional and marketing push notifications via Firebase Cloud Messa
 ## Module 25: Supporting Modules (Uploads, Grievances, Data Backups, Legal Pages, Branding, Usage Reports)
 
 ### 25.1 Uploads & Malware Scanning
-- **Files:** `src/controllers/upload.controller.js`, `src/services/upload.service.js`, `src/integrations/storage.provider.js`, `src/integrations/malware-scan.provider.js`, `src/routes/mock-storage.routes.js`
-- **Flow:** Presign → `PUT .../uploads/:id/content` (raw proxy to S3 or direct S3) → Complete (enforces purpose allow-lists, size limits, and runs `MALWARE_SCAN_URL` in live mode — fails with `MALWARE_SCANNER_UNAVAILABLE` if missing) → Attach.
+- **Files:** `src/controllers/upload.controller.js`, `src/services/upload.service.js`, `src/integrations/storage.provider.js`, `src/routes/mock-storage.routes.js`
+- **Flow:** Presign → `PUT .../uploads/:id/content` (raw proxy to S3 or direct S3) → Complete (enforces purpose allow-lists, size limits, and file-signature checks) → Attach.
 
 ### 25.2 Grievances (Customer Support Tickets)
 - **Files:** `src/services/grievance.service.js`, `Grievance` (`src/models/governance.models.js`)
