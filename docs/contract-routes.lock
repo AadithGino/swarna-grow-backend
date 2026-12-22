@@ -34,6 +34,7 @@ GET /admin/dashboard/charts/:chartKey
 GET /admin/dashboard/summary
 GET /admin/digital-metals/bank-verification/queue
 GET /admin/digital-metals/buy-orders
+GET /admin/digital-metals/buy-orders-summary
 GET /admin/digital-metals/buy-orders/:orderId
 GET /admin/digital-metals/buy-orders/:orderId/invoice
 GET /admin/digital-metals/buy-orders/:orderId/refund
@@ -63,6 +64,7 @@ GET /admin/digital-metals/procurement/entries/:id
 GET /admin/digital-metals/rates/auto
 GET /admin/digital-metals/rates/current
 GET /admin/digital-metals/rates/history
+GET /admin/digital-metals/reports/:reportKey
 GET /admin/digital-metals/redemption/catalogue
 GET /admin/digital-metals/redemption/charge-refunds
 GET /admin/digital-metals/redemption/fulfilment/queue
@@ -72,6 +74,7 @@ GET /admin/digital-metals/redemption/orders/:orderId/charge-receipt.pdf
 GET /admin/digital-metals/redemption/orders/:orderId/charge-refund
 GET /admin/digital-metals/redemption/orders/:orderId/handover-receipt.pdf
 GET /admin/digital-metals/sell-orders
+GET /admin/digital-metals/sell-orders-summary
 GET /admin/digital-metals/sell-orders/:orderId
 GET /admin/digital-metals/settings
 GET /admin/digital-metals/workspace
@@ -342,6 +345,7 @@ POST /admin/digital-metals/procurement/entries
 POST /admin/digital-metals/procurement/entries/:id/approve
 POST /admin/digital-metals/quotes/preview
 POST /admin/digital-metals/rates/publish
+POST /admin/digital-metals/reports/:reportKey/export
 POST /admin/digital-metals/redemption/catalogue
 POST /admin/digital-metals/redemption/charge-refunds/:refundCaseId/record-manual
 POST /admin/digital-metals/redemption/orders/:orderId/charge-refund/initiate

@@ -35,7 +35,11 @@ import {
   digitalMetalsCounterBuyBody,
   digitalMetalsCounterSellBody,
   digitalMetalsSellCashPayoutBody,
+  digitalMetalsReportKeyParam,
 } from "../validators/digital-metals.validators.js";
+import { cursorQuery } from "../validators/common.validators.js";
+import { reportExportAliasBody } from "../validators/admin-mutation.validators.js";
+import { requirePermission } from "../middlewares/auth.middleware.js";
 import { autoRatesDigitalMetalsBody } from "../validators/auto-rates.validators.js";
 import * as controller from "../controllers/digital-metals.controller.js";
 import * as autoRates from "../controllers/auto-rates.controller.js";
@@ -45,6 +49,28 @@ export const adminDigitalMetalsRouter = Router();
 adminDigitalMetalsRouter.get(
   "/digital-metals/capability",
   ...guarded(Permission.DIGITAL_METALS_READ, asyncHandler(controller.adminCapability)),
+);
+
+adminDigitalMetalsRouter.get(
+  "/digital-metals/reports/:reportKey",
+  requirePermission(Permission.DIGITAL_METALS_READ, Permission.REPORT_READ),
+  validate({ params: digitalMetalsReportKeyParam, query: cursorQuery }),
+  asyncHandler(controller.adminDigitalMetalsReport),
+);
+adminDigitalMetalsRouter.post(
+  "/digital-metals/reports/:reportKey/export",
+  requirePermission(Permission.DIGITAL_METALS_READ, Permission.REPORT_EXPORT),
+  validate({ params: digitalMetalsReportKeyParam, body: reportExportAliasBody }),
+  idempotent,
+  asyncHandler(async (req, res) => {
+    req.body = {
+      type: req.params.reportKey,
+      filters: req.body.filters ?? {},
+      format: req.body.format ?? "CSV",
+    };
+    const { createExport } = await import("../controllers/analytics.controller.js");
+    return createExport(req, res);
+  }),
 );
 
 adminDigitalMetalsRouter.get(
@@ -184,6 +210,15 @@ adminDigitalMetalsRouter.get(
 );
 
 adminDigitalMetalsRouter.get(
+  "/digital-metals/buy-orders-summary",
+  ...guarded(
+    Permission.DIGITAL_METALS_READ,
+    validate({ query: digitalMetalsAdminScopedOrderListQuery }),
+    asyncHandler(controller.adminBuyOrdersSummary),
+  ),
+);
+
+adminDigitalMetalsRouter.get(
   "/digital-metals/buy-orders/:orderId",
   ...guarded(Permission.DIGITAL_METALS_READ, asyncHandler(controller.adminGetBuyOrder)),
 );
@@ -218,6 +253,15 @@ adminDigitalMetalsRouter.get(
     Permission.DIGITAL_METALS_READ,
     validate({ query: digitalMetalsAdminScopedOrderListQuery }),
     asyncHandler(controller.adminListSellOrders),
+  ),
+);
+
+adminDigitalMetalsRouter.get(
+  "/digital-metals/sell-orders-summary",
+  ...guarded(
+    Permission.DIGITAL_METALS_READ,
+    validate({ query: digitalMetalsAdminScopedOrderListQuery }),
+    asyncHandler(controller.adminSellOrdersSummary),
   ),
 );
 

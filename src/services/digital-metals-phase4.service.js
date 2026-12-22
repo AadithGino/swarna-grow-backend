@@ -29,6 +29,7 @@ import {
 } from "./digital-metals-phase2.service.js";
 import { assertTenantOwnsCustomerScope } from "./digital-metals.service.js";
 import { applyAdminBuyOrderBranchFilter } from "../lib/digital-metals-admin-scope.js";
+import { applyDigitalMetalOrderListFilters } from "./digital-metals-order-list.service.js";
 import { mapAdminCustomerBrief } from "../lib/digital-metals-admin-customer-brief.js";
 import { paginateByIdCursor } from "../lib/digital-metals-customer-order-access.js";
 import {
@@ -348,6 +349,7 @@ export async function listAdminBuyOrders(req) {
   const filter = { tenantId: req.auth.tenantId };
   if (req.query.status) filter.status = req.query.status;
   await applyAdminBuyOrderBranchFilter(req, filter);
+  applyDigitalMetalOrderListFilters(filter, req.query);
   const idClauses = [];
   if (q && q.length >= 4) {
     idClauses.push({ _id: { $regex: `^${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` } });

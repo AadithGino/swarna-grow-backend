@@ -23,6 +23,10 @@ export const REPORT_KEYS = Object.freeze(Object.keys({
   ECOMMERCE_SALES: true,
   ECOMMERCE_ORDERS_FULFILMENT: true,
   ECOMMERCE_PRODUCTS: true,
+  DIGITAL_METALS_TRADING: true,
+  DIGITAL_METALS_ORDERS: true,
+  DIGITAL_METALS_HOLDINGS: true,
+  DIGITAL_METALS_REDEMPTION: true,
 }));
 
 /** @type {Record<string, { collection: string, fields: Record<string, { type: string, operators: FilterOperator[], indexHint?: string, groupBy?: boolean, aggregate?: boolean }>, groupByFields?: string[], defaultSort?: string }>} */

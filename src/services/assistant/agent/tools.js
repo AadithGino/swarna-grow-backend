@@ -43,7 +43,7 @@ import { GUIDE_IDS, getGuide, guideForClient } from "./guides.js";
 const FILTER_OPS = ["eq", "ne", "in", "nin", "gt", "gte", "lt", "lte", "between", "contains", "startsWith", "exists"];
 
 const REPORT_GUIDE =
-  "COLLECTION (period collections, net of refunds, by branch and mode), OUTSTANDING (dues & ageing), DEFAULTER (overdue customers & recovery), ENROLMENT (new enrolments), STAFF_PERFORMANCE, BRANCH_PERFORMANCE, SCHEME_PERFORMANCE (by plan), CUSTOMER_PERFORMANCE, MATURITY_REDEMPTION, GOLD_ACCRUAL (gold liability), CASH_HANDOVER, SCHEME_REGISTER, REMINDER_DELIVERY, ECOMMERCE_SALES, ECOMMERCE_ORDERS_FULFILMENT, ECOMMERCE_PRODUCTS, CUSTOMER_LEDGER (needs customerId)";
+  "COLLECTION (period collections, net of refunds, by branch and mode), OUTSTANDING (dues & ageing), DEFAULTER (overdue customers & recovery), ENROLMENT (new enrolments), STAFF_PERFORMANCE, BRANCH_PERFORMANCE, SCHEME_PERFORMANCE (by plan), CUSTOMER_PERFORMANCE, MATURITY_REDEMPTION, GOLD_ACCRUAL (gold liability), CASH_HANDOVER, SCHEME_REGISTER, REMINDER_DELIVERY, ECOMMERCE_SALES, ECOMMERCE_ORDERS_FULFILMENT, ECOMMERCE_PRODUCTS, DIGITAL_METALS_TRADING, DIGITAL_METALS_ORDERS, DIGITAL_METALS_HOLDINGS, DIGITAL_METALS_REDEMPTION, CUSTOMER_LEDGER (needs customerId)";
 
 const purposeProp = {
   type: "string",

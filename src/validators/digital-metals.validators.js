@@ -1,5 +1,22 @@
 import { z } from "zod";
 
+export const digitalMetalsReportKeyParam = z.object({
+  reportKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(48)
+    .transform((value) => value.toUpperCase().replace(/-/g, "_"))
+    .pipe(
+      z.enum([
+        "DIGITAL_METALS_TRADING",
+        "DIGITAL_METALS_ORDERS",
+        "DIGITAL_METALS_HOLDINGS",
+        "DIGITAL_METALS_REDEMPTION",
+      ]),
+    ),
+});
+
 const metalEnum = z.enum(["GOLD", "SILVER"]);
 const finenessPpm = z.number().int().min(1).max(999_999);
 
@@ -402,6 +419,9 @@ export const digitalMetalsAdminScopedOrderListQuery = z
     status: z.string().trim().max(64).optional(),
     customerId: z.string().trim().min(1).optional(),
     q: z.string().trim().max(80).optional(),
+    metal: z.enum(["GOLD", "SILVER"]).optional(),
+    from: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    to: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   })
   .passthrough();
 

@@ -46,6 +46,7 @@ import {
 } from "./digital-metals-phase2.service.js";
 import { assertTenantOwnsCustomerScope } from "./digital-metals.service.js";
 import { applyAdminCustomerScopeFilter, assertAdminCustomerInScope } from "../lib/digital-metals-admin-scope.js";
+import { applyDigitalMetalOrderListFilters } from "./digital-metals-order-list.service.js";
 import { paginateByIdCursor } from "../lib/digital-metals-customer-order-access.js";
 import {
   commitReservation,
@@ -749,6 +750,7 @@ export async function listAdminSellOrders(req) {
   const statusClause = await buildAdminSellOrderListStatusClause(req.auth.tenantId, req.query.status);
   if (statusClause) andClauses.push(statusClause);
   await applyAdminCustomerScopeFilter(req, filter, { customerIdQuery: req.query.customerId });
+  applyDigitalMetalOrderListFilters(filter, req.query);
   if (q && q.length >= 4) {
     andClauses.push({ _id: { $regex: `^${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` } });
   }

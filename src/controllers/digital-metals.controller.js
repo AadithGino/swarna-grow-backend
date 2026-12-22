@@ -74,6 +74,11 @@ export const customerCompleteBuyTestHarnessPayment = async (req, res) =>
 export const adminListBuyOrders = async (req, res) =>
   sendSuccess(res, await phase4.listAdminBuyOrders(req));
 
+export const adminBuyOrdersSummary = async (req, res) => {
+  const svc = await import("../services/digital-metals-order-list.service.js");
+  return sendSuccess(res, await svc.summarizeAdminBuyOrders(req));
+};
+
 export const adminGetBuyOrder = async (req, res) =>
   sendSuccess(res, await phase4.getAdminBuyOrder(req));
 
@@ -150,6 +155,11 @@ export const customerPatchBankDestination = async (req, res) => {
 export const adminListSellOrders = async (req, res) => {
   const svc = await import("../services/digital-metals-sell.service.js");
   return sendSuccess(res, await svc.listAdminSellOrders(req));
+};
+
+export const adminSellOrdersSummary = async (req, res) => {
+  const svc = await import("../services/digital-metals-order-list.service.js");
+  return sendSuccess(res, await svc.summarizeAdminSellOrders(req));
 };
 
 export const adminGetSellOrder = async (req, res) => {
@@ -661,4 +671,14 @@ export const adminDashboardSummary = async (req, res) => {
 export const adminDigitalMetalsWalletTotals = async (req, res) => {
   const svc = await import("../services/digital-metals-summary.service.js");
   return sendSuccess(res, await svc.getAdminDigitalMetalsWalletTotals(req));
+};
+
+export const adminDigitalMetalsReport = async (req, res) => {
+  const reporting = await import("../services/reporting.service.js");
+  const result = await reporting.report(req, req.params.reportKey);
+  if (result?.meta) {
+    const { meta, ...data } = result;
+    return sendSuccess(res, data, meta);
+  }
+  return sendSuccess(res, result);
 };

@@ -17,6 +17,12 @@ import {
   buildEcommerceProductsReport,
   buildEcommerceSalesReport,
 } from "./ecommerce-workspace.report.js";
+import {
+  buildDigitalMetalsHoldingsReport,
+  buildDigitalMetalsOrdersReport,
+  buildDigitalMetalsRedemptionReport,
+  buildDigitalMetalsTradingReport,
+} from "./digital-metals-workspace.report.js";
 
 const REPORT_BUILDERS = {
   COLLECTION: buildCollectionReport,
@@ -36,6 +42,10 @@ const REPORT_BUILDERS = {
   ECOMMERCE_SALES: buildEcommerceSalesReport,
   ECOMMERCE_ORDERS_FULFILMENT: buildEcommerceOrdersFulfilmentReport,
   ECOMMERCE_PRODUCTS: buildEcommerceProductsReport,
+  DIGITAL_METALS_TRADING: buildDigitalMetalsTradingReport,
+  DIGITAL_METALS_ORDERS: buildDigitalMetalsOrdersReport,
+  DIGITAL_METALS_HOLDINGS: buildDigitalMetalsHoldingsReport,
+  DIGITAL_METALS_REDEMPTION: buildDigitalMetalsRedemptionReport,
 };
 
 export async function buildAdminReport(req, reportKey) {

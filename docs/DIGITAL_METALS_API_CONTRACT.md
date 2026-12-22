@@ -159,7 +159,8 @@ Acceptance stores immutable snapshot on order create (Phase 4+).
 | GET | `/app/digital-metals/buy-orders/:orderId` | Status polling |
 | POST | `/app/digital-metals/buy-orders/:orderId/test-harness/complete-payment` | **Test only** (`NODE_ENV=test` + `ECOMMERCE_PAYMENTS_TEST_HARNESS=true`; absent in production) |
 | GET | `/app/digital-metals/buy-orders/:orderId/invoice` | PDF when `invoiceStatus=READY` (customer-owned order) |
-| GET | `/admin/digital-metals/buy-orders` | Cursor list (`limit`, `cursor`, `status`, `customerId`, `q` order-id prefix); branch-scoped |
+| GET | `/admin/digital-metals/buy-orders` | Cursor list (`limit`, `cursor`, `status`, `customerId`, `q` order-id prefix, `metal`, `from`, `to`); branch-scoped |
+| GET | `/admin/digital-metals/buy-orders-summary` | Period totals for the purchases list (`from`, `to`, `metal`); branch-scoped |
 | GET | `/admin/digital-metals/buy-orders/:orderId` | Detail + payment attempts |
 | GET | `/admin/digital-metals/buy-orders/:orderId/invoice` | Same artifact as customer route (permissioned) |
 | GET | `/admin/digital-metals/payment-exceptions` | Late success, duplicate payment, mismatch cases |
@@ -182,7 +183,8 @@ Acceptance stores immutable snapshot on order create (Phase 4+).
 | POST | `/app/digital-metals/sell-orders/:orderId/cancel` | Pre-execution release |
 | GET | `/app/digital-metals/sell-orders/:orderId` | |
 | GET | `/app/digital-metals/sell-orders/:orderId/payout-status` | Sale vs bank payout tracking |
-| GET | `/admin/digital-metals/sell-orders` | Cursor list (`limit`, `cursor`, `status`, `customerId`, `q`); branch-scoped |
+| GET | `/admin/digital-metals/sell-orders` | Cursor list (`limit`, `cursor`, `status`, `customerId`, `q`, `metal`, `from`, `to`); branch-scoped |
+| GET | `/admin/digital-metals/sell-orders-summary` | Period totals for the sell list (`from`, `to`, `metal`); branch-scoped |
 | GET | `/admin/digital-metals/sell-orders/:orderId` | |
 | POST | `/admin/digital-metals/sell-orders/:orderId/approve` | `digital-metals.sell.approve` — debits metal, opens INR payable |
 | POST | `/admin/digital-metals/sell-orders/:orderId/cancel` | Pre-execution |
