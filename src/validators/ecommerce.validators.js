@@ -316,6 +316,7 @@ export const ecommerceFulfilmentSettingsPutBody = z
         componentLines: z.array(checkoutTaxComponentLine).max(20).optional(),
         componentRules: z.array(checkoutTaxComponentRule).max(10).optional(),
         supportedDestinationStates: z.array(z.string().trim().min(2).max(80)).max(40).optional(),
+        deliveryAllPincodes: z.boolean().optional(),
       })
       .strict()
       .optional(),
