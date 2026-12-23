@@ -199,7 +199,7 @@ Acceptance stores immutable snapshot on order create (Phase 4+).
 |--------|------|
 | GET/POST/PATCH | `/app/digital-metals/bank-destinations` |
 | GET | `/admin/digital-metals/customers/:customerId/bank-destinations` |
-| GET | `/admin/digital-metals/bank-verification/queue` | Pending/active/disabled queue; masked last-four/IFSC; branch-scoped |
+| GET | `/admin/digital-metals/bank-verification/queue` | Pending/active/disabled queue; full account number, IFSC, holder; branch-scoped |
 | POST | `/admin/digital-metals/customers/:customerId/bank-destinations/:destinationId/verify` | Manual staff attestation (`note` required; optional `evidenceUploadIds`; `activate=false` keeps pending) |
 | POST | `/admin/digital-metals/customers/:customerId/bank-destinations/:destinationId/disable` | Disable destination (`digital-metals.payout.record`) |
 | GET | `/admin/digital-metals/payables` | Open INR liabilities after sale |
@@ -213,7 +213,7 @@ Acceptance stores immutable snapshot on order create (Phase 4+).
 | GET/POST | `/admin/digital-metals/customers/:customerId/risk-holds` | Account-level blocks |
 | POST | `/admin/digital-metals/risk-holds/:holdId/resolve` | Audited resolution |
 
-**Payout DTO (masked):** frozen `destinationSnapshot`, `status`, `amountPaise`, `sellOrderId`, evidence upload ids. No automated payout provider in v1.
+**Payout DTO:** frozen `destinationSnapshot` includes the full account number on admin list/detail. Customer payout status stays masked to last four. `status`, `amountPaise`, `sellOrderId`, evidence upload ids. No automated payout provider in v1.
 
 ## 7. Redemption
 

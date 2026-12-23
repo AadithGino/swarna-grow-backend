@@ -9,6 +9,10 @@ import {
   DigitalMetalSellOrder,
 } from "../models/index.js";
 import { buildFrozenDestinationSnapshot } from "./digital-metals-bank-destination.service.js";
+import {
+  adminDestinationSnapshot,
+  publicDestinationSnapshot,
+} from "../lib/digital-metals-bank-account.js";
 import { assertTenantOwnsCustomerScope } from "./digital-metals.service.js";
 import { applyAdminCustomerScopeFilter, assertAdminCustomerInScope } from "../lib/digital-metals-admin-scope.js";
 import { enqueuePayoutCustomerNotice } from "../lib/digital-metals-customer-notice.js";
@@ -56,7 +60,7 @@ function mapPayout(row, extras = {}) {
     customerId: row.customerId,
     amountPaise: row.amountPaise,
     status: row.status,
-    destinationSnapshot: row.destinationSnapshot,
+    destinationSnapshot: publicDestinationSnapshot(row.destinationSnapshot),
     makerUserId: row.makerUserId,
     approverUserId: row.approverUserId ?? null,
     approvedAt: row.approvedAt ?? null,
@@ -73,6 +77,36 @@ function mapPayout(row, extras = {}) {
     version: row.version ?? 1,
     ...extras,
   };
+}
+
+async function destinationsById(tenantId, payouts) {
+  const ids = [...new Set((payouts ?? []).map((row) => row?.destinationSnapshot?.destinationId).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const rows = await DigitalMetalBankDestination.find({ tenantId, _id: { $in: ids } }).lean();
+  return new Map(rows.map((row) => [row._id, row]));
+}
+
+async function mapAdminPayout(row, extras = {}) {
+  const plain = row?.toObject ? row.toObject() : row;
+  const mapped = mapPayout(plain, extras);
+  const destMap = await destinationsById(plain.tenantId, [plain]);
+  mapped.destinationSnapshot = adminDestinationSnapshot(
+    plain.destinationSnapshot,
+    destMap.get(plain.destinationSnapshot?.destinationId) ?? null,
+  );
+  return mapped;
+}
+
+async function mapAdminPayouts(tenantId, rows, extrasFor = () => ({})) {
+  const destMap = await destinationsById(tenantId, rows);
+  return rows.map((row) => {
+    const mapped = mapPayout(row, extrasFor(row));
+    mapped.destinationSnapshot = adminDestinationSnapshot(
+      row.destinationSnapshot,
+      destMap.get(row.destinationSnapshot?.destinationId) ?? null,
+    );
+    return mapped;
+  });
 }
 
 function appendStatusHistory(doc, status, actorUserId, note = "") {
@@ -145,7 +179,9 @@ export async function listAdminPayouts(req) {
   const rows = await DigitalMetalPayout.find(filter).sort({ _id: -1 }).limit(limit + 1).lean();
   const { items, meta } = paginateByIdCursor(rows, limit);
   return {
-    items: items.map((row) => mapPayout(row, { permittedActions: buildPermittedPayoutActions(row) })),
+    items: await mapAdminPayouts(req.auth.tenantId, items, (row) => ({
+      permittedActions: buildPermittedPayoutActions(row),
+    })),
     meta,
   };
 }
@@ -163,7 +199,7 @@ export async function getAdminPayout(req) {
     : null;
   if (cust) assertTenantOwnsCustomerScope(req, cust);
   return {
-    payout: mapPayout(payout, { permittedActions: buildPermittedPayoutActions(payout) }),
+    payout: await mapAdminPayout(payout, { permittedActions: buildPermittedPayoutActions(payout) }),
     payable,
   };
 }
@@ -184,7 +220,7 @@ export async function createPayoutInstruction(req) {
       || (req.body.amountPaise != null && Number(req.body.amountPaise) !== existing.amountPaise)) {
       throw errors.conflict("IDEMPOTENCY_KEY_REUSED", "Payout key reused with a different obligation or amount.");
     }
-    return { payout: mapPayout(existing), replay: true };
+    return { payout: await mapAdminPayout(existing), replay: true };
   }
 
   const payable = await loadPayable(req.auth.tenantId, req.body.payableId, session);
@@ -237,7 +273,7 @@ export async function createPayoutInstruction(req) {
   // A common payable write fences concurrent creators and settlement against this snapshot.
   await DigitalMetalPayable.updateOne({ _id: payable._id, tenantId: req.auth.tenantId }, { $inc: { version: 1 } }, { session });
   const [payout] = await DigitalMetalPayout.create([payoutDoc], { session });
-  return { payout: mapPayout(payout.toObject()), replay: false };
+  return { payout: await mapAdminPayout(payout.toObject()), replay: false };
   });
 }
 
@@ -249,7 +285,7 @@ export async function approvePayout(req) {
   }).session(session);
   if (!payout) throw errors.notFound("Payout");
   await assertAdminCustomerInScope(req, payout.customerId);
-  if (payout.status === "APPROVED") return { payout: mapPayout(payout.toObject()) };
+  if (payout.status === "APPROVED") return { payout: await mapAdminPayout(payout.toObject()) };
   if (payout.status !== "PENDING_APPROVAL") {
     throw new AppError("INVALID_STATE", "Payout is not pending approval.", 409);
   }
@@ -258,7 +294,7 @@ export async function approvePayout(req) {
   payout.approvedAt = new Date();
   appendStatusHistory(payout, "APPROVED", req.auth.id);
   await payout.save({ session });
-  return { payout: mapPayout(payout.toObject()) };
+  return { payout: await mapAdminPayout(payout.toObject()) };
   });
 }
 
@@ -270,7 +306,7 @@ export async function submitPayout(req) {
   }).session(session);
   if (!payout) throw errors.notFound("Payout");
   await assertAdminCustomerInScope(req, payout.customerId);
-  if (payout.status === "SUBMITTED") return { payout: mapPayout(payout.toObject()) };
+  if (payout.status === "SUBMITTED") return { payout: await mapAdminPayout(payout.toObject()) };
   if (payout.status !== "APPROVED") {
     throw new AppError("INVALID_STATE", "Payout must be approved before bank submission.", 409);
   }
@@ -296,7 +332,7 @@ export async function submitPayout(req) {
   }
   appendStatusHistory(payout, "SUBMITTED", req.auth.id, payout.bankReference);
   await payout.save({ session });
-  return { payout: mapPayout(payout.toObject()) };
+  return { payout: await mapAdminPayout(payout.toObject()) };
   });
 }
 
@@ -308,7 +344,7 @@ export async function recordPayoutFailure(req) {
   if (!payout) throw errors.notFound("Payout");
   await assertAdminCustomerInScope(req, payout.customerId);
   if (["FAILED", "SETTLED"].includes(payout.status)) {
-    return { payout: mapPayout(payout.toObject()) };
+    return { payout: await mapAdminPayout(payout.toObject()) };
   }
   if (!["SUBMITTED", "UNKNOWN"].includes(payout.status)) {
     throw new AppError("INVALID_STATE", "Payout is not in a submitted state.", 409);
@@ -341,7 +377,7 @@ export async function recordPayoutFailure(req) {
     });
     return locked.toObject();
   });
-  return { payout: mapPayout(saved) };
+  return { payout: await mapAdminPayout(saved) };
 }
 
 export async function markPayoutUnknown(req) {
@@ -351,7 +387,7 @@ export async function markPayoutUnknown(req) {
   });
   if (!payout) throw errors.notFound("Payout");
   await assertAdminCustomerInScope(req, payout.customerId);
-  if (payout.status === "UNKNOWN") return { payout: mapPayout(payout.toObject()) };
+  if (payout.status === "UNKNOWN") return { payout: await mapAdminPayout(payout.toObject()) };
   if (payout.status !== "SUBMITTED") {
     throw new AppError("INVALID_STATE", "Only submitted payouts can be marked unknown.", 409);
   }
@@ -375,7 +411,7 @@ export async function markPayoutUnknown(req) {
     });
     return locked.toObject();
   });
-  return { payout: mapPayout(saved) };
+  return { payout: await mapAdminPayout(saved) };
 }
 
 export async function resolveUnknownPayout(req) {
@@ -422,7 +458,7 @@ export async function resolveUnknownPayout(req) {
       });
       return locked.toObject();
     });
-    return { payout: mapPayout(saved) };
+    return { payout: await mapAdminPayout(saved) };
   }
   if (outcome === "SETTLED") {
     req.body.approverAttestation = req.body.approverAttestation ?? true;
@@ -458,7 +494,7 @@ export async function recordPayoutSettlement(req) {
   if (!payout) throw errors.notFound("Payout");
   await assertAdminCustomerInScope(req, payout.customerId);
   if (payout.settlementIdempotencyKey === settlementKey || payout.status === "SETTLED") {
-    return { payout: mapPayout(payout.toObject()), idempotent: true };
+    return { payout: await mapAdminPayout(payout.toObject()), idempotent: true };
   }
   if (!["SUBMITTED", "UNKNOWN", "APPROVED"].includes(payout.status)) {
     throw new AppError("INVALID_STATE", "Payout cannot be settled from current state.", 409);
@@ -520,7 +556,7 @@ export async function recordPayoutSettlement(req) {
     return locked.toObject();
   });
 
-  return { payout: mapPayout(result), idempotent: false };
+  return { payout: await mapAdminPayout(result), idempotent: false };
 }
 
 /** Record bank payment against a sell order (creates a settled payout; external transfer is assumed done). */
@@ -554,7 +590,7 @@ export async function recordSellOrderBankPayment(req) {
   const replay = await DigitalMetalPayout.findOne({ tenantId: req.auth.tenantId, idempotencyKey }).lean();
   if (replay) {
     await assertAdminCustomerInScope(req, replay.customerId);
-    return { payout: mapPayout(replay), sellOrderId: order._id, replay: true };
+    return { payout: await mapAdminPayout(replay), sellOrderId: order._id, replay: true };
   }
 
   const amountPaise = Number(req.body.amountPaise);
@@ -654,7 +690,7 @@ export async function recordSellOrderBankPayment(req) {
     return payout.toObject();
   });
 
-  return { payout: mapPayout(result), sellOrderId: order._id, replay: false };
+  return { payout: await mapAdminPayout(result), sellOrderId: order._id, replay: false };
 }
 
 export async function getCustomerPayoutStatusForSellOrder(req) {

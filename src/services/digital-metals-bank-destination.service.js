@@ -1,5 +1,6 @@
 import { createId } from "../lib/ids.js";
 import { seal, unseal } from "../lib/crypto.js";
+import { adminAccountNumberFromDestination } from "../lib/digital-metals-bank-account.js";
 import { errors, AppError } from "../lib/app-error.js";
 import { Customer, DigitalMetalBankDestination, User } from "../models/index.js";
 import { assertTenantOwnsCustomerScope } from "./digital-metals.service.js";
@@ -31,11 +32,19 @@ function maskDestination(row, extras = {}) {
   };
 }
 
+function adminDestination(row, extras = {}) {
+  const masked = maskDestination(row, extras);
+  if (!masked) return null;
+  const accountNumber = adminAccountNumberFromDestination(row);
+  return accountNumber ? { ...masked, accountNumber } : masked;
+}
+
 export function buildFrozenDestinationSnapshot(row) {
   return {
     destinationId: row._id,
     accountHolderName: row.accountHolderName,
     accountLast4: row.accountLast4,
+    accountNumberSealed: row.accountNumberSealed,
     ifsc: row.ifsc,
     bankName: row.bankName ?? "",
     verificationStatus: row.status,
@@ -192,7 +201,7 @@ export async function listAdminCustomerBankDestinations(req) {
   const nameById = new Map(verifiers.map((u) => [u._id, u.name]));
   return {
     items: rows.map((r) =>
-      maskDestination(r, { verifiedByName: nameById.get(r.verifiedByUserId) ?? null }),
+      adminDestination(r, { verifiedByName: nameById.get(r.verifiedByUserId) ?? null }),
     ),
   };
 }
@@ -221,7 +230,7 @@ export async function listAdminBankVerificationQueue(req) {
   const nameById = new Map(verifiers.map((u) => [u._id, u.name]));
   return {
     items: items.map((r) =>
-      maskDestination(r, {
+      adminDestination(r, {
         customer: customerById.get(r.customerId) ?? null,
         verifiedByName: nameById.get(r.verifiedByUserId) ?? null,
       }),
@@ -254,7 +263,7 @@ export async function adminVerifyBankDestination(req) {
   }
   await row.save();
   const verifiedByName = await staffNameById(req.auth.tenantId, row.verifiedByUserId);
-  return maskDestination(row.toObject(), { customer: mapAdminCustomerBrief(cust), verifiedByName });
+  return adminDestination(row.toObject(), { customer: mapAdminCustomerBrief(cust), verifiedByName });
 }
 
 export async function adminDisableBankDestination(req) {
@@ -275,7 +284,7 @@ export async function adminDisableBankDestination(req) {
   }
   await row.save();
   const verifiedByName = await staffNameById(req.auth.tenantId, row.verifiedByUserId);
-  return maskDestination(row.toObject(), { customer: mapAdminCustomerBrief(cust), verifiedByName });
+  return adminDestination(row.toObject(), { customer: mapAdminCustomerBrief(cust), verifiedByName });
 }
 
 export async function loadActiveBankDestinationForCustomer(tenantId, customerId, destinationId) {

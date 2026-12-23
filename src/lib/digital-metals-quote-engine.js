@@ -169,17 +169,14 @@ export function buildSellQuotePayload({
   quantityUg,
   sellRatePerGramPaise,
   sellFeeRule,
-  taxLines,
 }) {
   assertQuantityUg(quantityUg);
   if (quantityUg <= 0) throw new AppError("INVALID_QUANTITY", "Quantity must be positive.", 422);
   const metalSubtotalPaise = metalSubtotalPaiseFromQuantity(quantityUg, sellRatePerGramPaise);
   const feePaise = computeFeePaise(metalSubtotalPaise, sellFeeRule);
-  const { taxLines: computedTaxLines, taxPaise } = computeTaxLinesPaise(
-    { metalSubtotalPaise, feePaise },
-    taxLines,
-  );
-  const settlementPaise = metalSubtotalPaise - feePaise - taxPaise;
+  // GST applies to digital-metal purchases only. A sell never deducts tax from settlement.
+  const taxPaise = 0;
+  const settlementPaise = metalSubtotalPaise - feePaise;
   if (settlementPaise <= 0) {
     throw new AppError("QUOTE_NONPOSITIVE", "Net settlement must be positive.", 422);
   }
@@ -188,7 +185,7 @@ export function buildSellQuotePayload({
     metalSubtotalPaise,
     feePaise,
     taxPaise,
-    taxLines: computedTaxLines,
+    taxLines: [],
     settlementPaise,
   };
 }

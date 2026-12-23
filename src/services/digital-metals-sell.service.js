@@ -25,6 +25,11 @@ import {
   sellSummaryForJournalMetadata,
 } from "../lib/digital-metals-sell-summary.js";
 import {
+  adminAccountNumberFromDestination,
+  adminAccountNumberFromSnapshot,
+  publicDestinationSnapshot,
+} from "../lib/digital-metals-bank-account.js";
+import {
   hashDigitalMetalsOrderBody,
   resolveCustomerBoundIdempotencyReplay,
 } from "../lib/digital-metals-customer-idempotency.js";
@@ -103,9 +108,9 @@ function mapPayableBrief(payable) {
   };
 }
 
-function mapBankDestinationBrief(row) {
+function mapBankDestinationBrief(row, { includeAccountNumber = false, destination = null } = {}) {
   if (!row) return null;
-  return {
+  const brief = {
     id: row._id ?? row.destinationId ?? null,
     accountHolderName: row.accountHolderName,
     accountLast4: row.accountLast4,
@@ -114,15 +119,39 @@ function mapBankDestinationBrief(row) {
     status: row.status ?? row.verificationStatus ?? null,
     verifiedAt: row.verifiedAt ?? null,
   };
+  if (!includeAccountNumber) return brief;
+  const accountNumber =
+    adminAccountNumberFromDestination(row)
+    ?? adminAccountNumberFromSnapshot(row, destination);
+  return accountNumber ? { ...brief, accountNumber } : brief;
 }
 
-async function resolveSellOrderBankDestination(tenantId, customerId, order) {
+function mapCustomerSafePayouts(payouts) {
+  return (payouts ?? []).map((row) => {
+    const plain = row?.toObject ? row.toObject() : row;
+    if (!plain || typeof plain !== "object") return plain;
+    return {
+      ...plain,
+      destinationSnapshot: publicDestinationSnapshot(plain.destinationSnapshot),
+    };
+  });
+}
+
+async function resolveSellOrderBankDestination(tenantId, customerId, order, { includeAccountNumber = false } = {}) {
   if (order.payableId) {
     const payout = await DigitalMetalPayout.findOne({ tenantId, payableId: order.payableId })
       .sort({ createdAt: -1 })
       .lean();
     if (payout?.destinationSnapshot) {
-      return mapBankDestinationBrief(payout.destinationSnapshot);
+      let destination = null;
+      if (includeAccountNumber && !payout.destinationSnapshot.accountNumberSealed && order.bankDestinationId) {
+        destination = await DigitalMetalBankDestination.findOne({
+          _id: order.bankDestinationId,
+          tenantId,
+          customerId,
+        }).lean();
+      }
+      return mapBankDestinationBrief(payout.destinationSnapshot, { includeAccountNumber, destination });
     }
   }
   if (!order.bankDestinationId) return null;
@@ -131,7 +160,7 @@ async function resolveSellOrderBankDestination(tenantId, customerId, order) {
     tenantId,
     customerId,
   }).lean();
-  return mapBankDestinationBrief(dest);
+  return mapBankDestinationBrief(dest, { includeAccountNumber });
 }
 
 export function mapSellOrderDto(order, extras = {}) {
@@ -191,7 +220,11 @@ async function acceptedSellDto(order, session = null) {
   const payouts = payable
     ? await DigitalMetalPayout.find({ tenantId: row.tenantId, payableId: payable._id }).session(session).lean()
     : [];
-  return mapSellOrderDto(row, { payable: mapPayableBrief(payable), payouts, payableOpen: row.status === "PAYABLE_OPEN" });
+  return mapSellOrderDto(row, {
+    payable: mapPayableBrief(payable),
+    payouts: mapCustomerSafePayouts(payouts),
+    payableOpen: row.status === "PAYABLE_OPEN",
+  });
 }
 
 function assertConfirmationBankMatches(order, destinationId) {
@@ -240,7 +273,6 @@ export async function createCustomerSellQuote(req, opts = {}) {
     quantityUg,
     sellRatePerGramPaise: rate.customerSellRatePerGramPaise,
     sellFeeRule: settings.sellFee,
-    taxLines: settings.taxLines,
   });
   const ttlSeconds = settings.sellQuoteTtlSeconds ?? 900;
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
@@ -708,7 +740,7 @@ export async function getCustomerSellOrder(req) {
     : [];
   return mapSellOrderDto(order, {
     payable: mapPayableBrief(payable),
-    payouts,
+    payouts: mapCustomerSafePayouts(payouts),
     bankDestination,
   });
 }
@@ -782,7 +814,7 @@ export async function listAdminSellOrders(req) {
         payable: o.payableId ? mapPayableBrief(payableById.get(o.payableId)) : null,
         customer: mapAdminCustomerBrief(customerById.get(o.customerId)),
         bankDestination: o.bankDestinationId
-          ? mapBankDestinationBrief(bankById.get(o.bankDestinationId))
+          ? mapBankDestinationBrief(bankById.get(o.bankDestinationId), { includeAccountNumber: true })
           : null,
       }),
     ),
@@ -803,6 +835,7 @@ export async function getAdminSellOrder(req) {
     req.auth.tenantId,
     order.customerId,
     order,
+    { includeAccountNumber: true },
   );
   const payable = order.payableId ? await DigitalMetalPayable.findById(order.payableId).lean() : null;
   const payouts = order.payableId
@@ -814,6 +847,14 @@ export async function getAdminSellOrder(req) {
     customer: mapAdminCustomerBrief(cust),
     bankDestination,
     payable: mapPayableBrief(payable),
-    payouts,
+    payouts: payouts.map((row) => ({
+      ...row,
+      destinationSnapshot: row.destinationSnapshot
+        ? {
+            ...publicDestinationSnapshot(row.destinationSnapshot),
+            ...(bankDestination?.accountNumber ? { accountNumber: bankDestination.accountNumber } : {}),
+          }
+        : row.destinationSnapshot,
+    })),
   });
 }

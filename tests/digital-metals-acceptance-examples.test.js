@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   UG_PER_G,
+  buildSellQuotePayload,
   computeFeePaise as percentFeePaise,
   metalSubtotalPaiseFromQuantity,
   maxQuantityUgForBuyBudget as maxQuantityUgForBudget,
@@ -26,6 +27,20 @@ test("A2 spread — sell 1g at sell rate", () => {
   const sellRate = 600_000;
   const sub = metalSubtotalPaiseFromQuantity(UG_PER_G, sellRate);
   assert.equal(sub, 600_000);
+});
+
+test("A2b sell settlement ignores GST and other tax lines", () => {
+  const quote = buildSellQuotePayload({
+    quantityUg: UG_PER_G,
+    sellRatePerGramPaise: 600_000,
+    sellFeeRule: { type: "NONE" },
+    taxLines: [{ code: "GST", label: "GST", base: "METAL_SUBTOTAL", ratePercent: 3, active: true }],
+  });
+  assert.equal(quote.metalSubtotalPaise, 600_000);
+  assert.equal(quote.feePaise, 0);
+  assert.equal(quote.taxPaise, 0);
+  assert.deepEqual(quote.taxLines, []);
+  assert.equal(quote.settlementPaise, 600_000);
 });
 
 test("A3 buy 1% fee above minimum on 1g @ ₹6000/g", () => {

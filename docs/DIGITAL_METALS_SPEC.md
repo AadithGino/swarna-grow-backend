@@ -115,8 +115,8 @@ Delivery: flat, zone table, or weight-based — v1 supports **flat + zone id** a
    - **Quantity mode:** `metalSubtotalPaise = roundHalfUp(quantityUg * ratePerGramPaise / 1_000_000)`.
    - **Budget mode (default customer UX):** Treat input as **total all-in payable budget** including fees and taxes on buy. Solve for maximum `quantityUg` such that `totalPayablePaise ≤ budgetPaise` using buy rate and fee/tax rules below (binary search or closed form with final downward adjustment). Expose **`budgetRemainderPaise`** (unused budget) explicitly in quote DTO.
 2. **Platform/service fee** on **metal subtotal paise** (buy or sell side per config).
-3. **Tax lines** — each configured line specifies **base** (`METAL_SUBTOTAL` | `FEE` | `MINTING` | `DELIVERY` | `TOTAL_EXGST`) and rate; computed with `percentOfPaiseHalfUp` pattern from `money.js`. Tax is **not** a hidden discount on fees.
-4. **Total payable (buy)** or **net settlement (sell)** = metal subtotal ± fees ± taxes per direction rules.
+3. **Tax lines** — each configured line specifies **base** (`METAL_SUBTOTAL` | `FEE` | `MINTING` | `DELIVERY` | `TOTAL_EXGST`) and rate; computed with `percentOfPaiseHalfUp` pattern from `money.js`. Tax is **not** a hidden discount on fees. Tax lines apply to **buy** and **redemption charges**. A **sell** never deducts GST or any other tax from settlement.
+4. **Total payable (buy)** = metal subtotal + fees + taxes. **Net settlement (sell)** = metal subtotal − fees.
 
 **Display:** Customer UI labels **Buy** vs **Sell** using the respective rate fields.
 
@@ -213,7 +213,7 @@ Manual **`obligationAdjustmentUg`** and **`hedgeAdjustmentUg`** rows are **not i
 
 ## 9. Payout v1 (manual)
 
-- Customer bank destinations: tenant-scoped, masked DTO, encrypted at rest, states `PENDING_VERIFICATION` | `ACTIVE` | `DISABLED`.
+- Customer bank destinations: tenant-scoped, encrypted at rest, states `PENDING_VERIFICATION` | `ACTIVE` | `DISABLED`. Customer DTOs stay masked to last four. Admin verification, sell, and payout screens receive the full account number.
 - **No automated bank verification API** in v1 — staff manual verification with evidence upload.
 - Payout: **maker** creates instruction + evidence → **different authorized user** approves (`digital-metals.payout.approve` permission) → record bank reference, settlement date, amount.
 - Bank reference alone is **not** proof of credit — `SETTLED` requires maker-entered confirmation + approver attestation.
@@ -231,7 +231,7 @@ When buy payment is disputed after metal was **credited and subsequently sold or
 | LATE_SUCCESS / DUPLICATE (uncredited buy) | `holdScope: REFUND_CASE` tied to `relatedRefundCaseId`; **does not** block sell/redemption (uncredited payment awaiting refund, not holdings exposure). |
 | Resolution | Resolving one refund-case hold **must not** clear unrelated TRADING holds or other refund cases. |
 
-Payout `permittedActions` and masked `destinationSnapshot` are returned on admin list/detail DTOs; settlement remains staff-attested with immutable `statusHistory`.
+Payout `permittedActions` and `destinationSnapshot` with the full account number are returned on admin list/detail DTOs; settlement remains staff-attested with immutable `statusHistory`.
 
 ## 10. Permissions (proposed — Phase 1)
 

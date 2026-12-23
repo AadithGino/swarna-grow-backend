@@ -538,6 +538,7 @@ const bankDestinationSnapshotSchema = new mongoose.Schema(
     destinationId: String,
     accountHolderName: String,
     accountLast4: String,
+    accountNumberSealed: String,
     ifsc: String,
     bankName: String,
     verificationStatus: String,

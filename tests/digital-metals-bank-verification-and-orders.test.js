@@ -127,7 +127,7 @@ async function pendingBank({ tenant, customer }) {
   });
 }
 
-test("staff manual verify enables sell confirm; masked DTOs only", async () => {
+test("staff manual verify enables sell confirm; admin sees full account numbers", async () => {
   const { tenant, branch, user } = await seedTenantUser({});
   const customer = await seedCustomer({ tenantId: tenant._id, branchId: branch._id });
   const token = await customerToken({ tenant, branch, customer });
@@ -150,7 +150,7 @@ test("staff manual verify enables sell confirm; masked DTOs only", async () => {
     .set("Authorization", `Bearer ${adminToken}`);
   assert.equal(list.status, 200);
   assert.equal(list.body.data.items[0].accountLast4, "9012");
-  assert.equal(list.body.data.items[0].accountNumber, undefined);
+  assert.equal(list.body.data.items[0].accountNumber, "123456789012");
   assert.equal(list.body.data.items[0].accountNumberSealed, undefined);
 
   const badNote = await request(app)

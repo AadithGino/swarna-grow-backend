@@ -9,6 +9,7 @@ export function buildDigitalMetalSellSummary(order, bankDestination = null) {
         id: bankDestination.id ?? bankDestination.destinationId ?? null,
         accountHolderName: bankDestination.accountHolderName ?? "",
         accountLast4: bankDestination.accountLast4 ?? "",
+        ...(bankDestination.accountNumber ? { accountNumber: bankDestination.accountNumber } : {}),
         ifsc: bankDestination.ifsc ?? "",
         bankName: bankDestination.bankName ?? "",
         status: bankDestination.status ?? bankDestination.verificationStatus ?? null,

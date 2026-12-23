@@ -350,7 +350,6 @@ export async function previewDigitalMetalsQuote(req) {
       quantityUg: req.body.quantityUg,
       sellRatePerGramPaise: rate.customerSellRatePerGramPaise,
       sellFeeRule: settings.sellFee,
-      taxLines: settings.taxLines,
     });
   }
 
