@@ -118,6 +118,31 @@ export function digitalMetalPurchaseNoticeBody({ quantityUg, totalPayablePaise, 
   return `Your ${paid} purchase of ${grams} ${metalName} is now in your wallet.`;
 }
 
+/** Customer push when a digital metal sell request is accepted and queued for payout. */
+export function digitalMetalSellRequestNoticeBody({ quantityUg, settlementPaise, metal }) {
+  const amount = formatPaidRupees(settlementPaise);
+  const grams = formatMetalGramsFromUg(quantityUg);
+  const metalName = String(metal ?? "metal").toLowerCase();
+  if (!amount || !grams) {
+    return `Your sell request for ${metalName} has been sent and will be processed within 24 hours.`;
+  }
+  return `Your sell request for ${grams} of ${metalName} worth ${amount} has been sent and will be processed within 24 hours.`;
+}
+
+/** Customer push when a digital metal sell payout is marked settled/deposited. */
+export function digitalMetalPayoutSettledNoticeBody({ amountPaise, quantityUg, metal }) {
+  const amount = formatPaidRupees(amountPaise);
+  const grams = formatMetalGramsFromUg(quantityUg);
+  const metalName = String(metal ?? "metal").toLowerCase();
+  if (amount && grams) {
+    return `Your sell request has been processed and ${amount} for ${grams} of ${metalName} has been deposited to your bank account.`;
+  }
+  if (amount) {
+    return `Your sell request has been processed and ${amount} has been deposited to your bank account.`;
+  }
+  return "Your sell request has been processed and the payout has been deposited to your bank account.";
+}
+
 async function loadTenantCode(tenantId) {
   return Tenant.findById(tenantId).select("code displayName name").lean();
 }
@@ -194,7 +219,6 @@ async function handleSellExecuted(event) {
     return { outcome: "SKIPPED_SUPERSEDED" };
   }
   const tenant = await loadTenantCode(event.tenantId);
-  const amount = moneyRef(order.settlementPaise).amountDisplay;
   const inboxEventKey = digitalMetalInboxEventKey("sell.executed", orderId);
   return queueDigitalMetalNotice({
     tenantId: event.tenantId,
@@ -202,20 +226,28 @@ async function handleSellExecuted(event) {
     type: MessageType.DIGITAL_METAL_SELL_EXECUTED,
     inboxEventKey,
     outboxEventId: event._id,
-    title: "Sale accepted",
-    body: `Your sale for ${amount} was accepted and the metal debited. View payment status separately in the app.`,
+    title: "Sell request sent",
+    body: digitalMetalSellRequestNoticeBody({
+      quantityUg: order.quantityUg,
+      settlementPaise: order.settlementPaise,
+      metal: order.metal,
+    }),
     deepLink: deepLinkSellOrder(tenant?.code, orderId),
     eventAt: order.executedAt?.toISOString?.() ?? event.payload?.eventAt,
-    templateExtras: { orderId, sellOrderId: orderId },
+    templateExtras: { orderId, sellOrderId: orderId, metal: order.metal },
   });
 }
 
-function payoutCopy(transition) {
+function payoutCopy(transition, { payout, sellOrder } = {}) {
   switch (transition) {
     case "SETTLED":
       return {
-        title: "Sell payout settled",
-        body: "Your bank payout for a digital metal sale has been marked settled. View details in the app.",
+        title: "Sell request processed",
+        body: digitalMetalPayoutSettledNoticeBody({
+          amountPaise: payout?.amountPaise ?? sellOrder?.settlementPaise,
+          quantityUg: sellOrder?.quantityUg,
+          metal: sellOrder?.metal,
+        }),
       };
     case "FAILED":
       return {
@@ -250,7 +282,7 @@ async function handlePayoutNotice(event) {
     ? await DigitalMetalSellOrder.findOne({ _id: payout.sellOrderId, tenantId: event.tenantId }).lean()
     : await DigitalMetalSellOrder.findOne({ payableId: payout.payableId, tenantId: event.tenantId }).lean();
   const tenant = await loadTenantCode(event.tenantId);
-  const copy = payoutCopy(transition);
+  const copy = payoutCopy(transition, { payout, sellOrder });
   const inboxEventKey = digitalMetalInboxEventKey("payout", payoutId, transition);
   return queueDigitalMetalNotice({
     tenantId: event.tenantId,
