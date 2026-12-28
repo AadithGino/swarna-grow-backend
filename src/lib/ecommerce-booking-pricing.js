@@ -1,3 +1,4 @@
+import { productRateIdentity } from "./ecommerce-storefront-rates.js";
 import { AppError } from "./app-error.js";
 import { addPaise } from "./ecommerce-exact-money.js";
 import { computeProductPriceEstimate } from "./ecommerce-pricing.js";
@@ -20,7 +21,7 @@ import {
   EcommercePaymentMethod,
   EcommercePriceMode,
 } from "../constants/enums.js";
-import { EcommerceFulfilmentSettings, EcommerceGoldRate, EcommerceTaxSettings } from "../models/index.js";
+import { EcommerceFulfilmentSettings, EcommerceTaxSettings } from "../models/index.js";
 
 /**
  * Booking pricing for branch pickup. It follows the same steps as the checkout quote (display
@@ -30,13 +31,6 @@ import { EcommerceFulfilmentSettings, EcommerceGoldRate, EcommerceTaxSettings } 
  */
 
 const MODE = EcommerceFulfilmentMode.BRANCH_PICKUP;
-
-export async function latestRateForPurity(tenantId, purity, session) {
-  if (!purity) return null;
-  const q = EcommerceGoldRate.findOne({ tenantId, purity, effectiveAt: { $lte: new Date() } })
-    .sort({ effectiveAt: -1, createdAt: -1 });
-  return session ? q.session(session).lean() : q.lean();
-}
 
 /** Tax and fulfilment context for pricing one pickup booking. Throws when checkout is not ready. */
 export async function loadBookingPricingContext({ tenantId, pickupBranchId, session }) {
@@ -85,10 +79,11 @@ export async function loadBookingPricingContext({ tenantId, pickupBranchId, sess
 }
 
 /** The gold rate to book with an advance: the live row the advance was quoted from. */
-export function bookedRateFromRow(rateRow) {
+export function bookedRateFromRow(rateRow, metal = "GOLD") {
   if (!rateRow?.ratePerGramPaise) return null;
   return {
     ratePerGramPaise: rateRow.ratePerGramPaise,
+    ...(metal === "SILVER" ? { metal } : {}),
     purity: rateRow.purity,
     rateId: rateRow._id ?? null,
     rateVersion: rateRow.version ?? null,
@@ -135,6 +130,7 @@ export function buildBookingInvoice({ product, estimate, context, stockPolicy, r
       rateRow: rateRow
         ? {
             id: rateRow._id,
+            metal: productRateIdentity(product).metal,
             purity: rateRow.purity,
             ratePerGramPaise: rateRow.ratePerGramPaise,
             effectiveAt: rateRow.effectiveAt,

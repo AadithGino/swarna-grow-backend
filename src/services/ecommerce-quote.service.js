@@ -1,3 +1,4 @@
+import { latestProductRate, productRateIdentity } from "../lib/ecommerce-storefront-rates.js";
 import { customerHasOnlineSchemeAllocation, schemeHasOnlineAllocation } from "../lib/ecommerce-scheme-online-use.js";
 import { getSchemePurchaseEntitlement } from "./ecommerce-scheme-reservation.service.js";
 import { previewSchemePurchase } from "../lib/ecommerce-scheme-purchase-preview.js";
@@ -5,7 +6,7 @@ import { assertRedemptionKyc, OPEN_REDEMPTION_STATUSES, settlementPreview } from
 import { createId } from "../lib/ids.js";
 import { errors, AppError } from "../lib/app-error.js";
 import { withTransaction } from "../lib/transaction.js";
-import { assertEcommerceOperational } from "../lib/ecommerce-access.js";
+import { assertEcommerceOperational, isStorefrontProductEnabled } from "../lib/ecommerce-access.js";
 import { addPaise } from "../lib/ecommerce-exact-money.js";
 import { computeProductPriceEstimate } from "../lib/ecommerce-pricing.js";
 import {
@@ -41,7 +42,6 @@ import {
   EcommerceCategory,
   EcommerceCustomerAddress,
   EcommerceFulfilmentSettings,
-  EcommerceGoldRate,
   EcommercePriceQuote,
   EcommerceProduct,
   EcommerceTaxSettings,
@@ -60,7 +60,6 @@ import {
   EcommerceCheckoutTaxPresentation,
   EcommerceFulfilmentMode,
   EcommercePaymentMethod,
-  EcommercePriceMode,
   EcommerceProductStatus,
   EcommerceQuoteStatus,
   EcommerceStockPolicy,
@@ -72,16 +71,6 @@ export { revalidateQuoteForOrder };
 
 async function loadTaxSettings(tenantId, session) {
   const q = EcommerceTaxSettings.findOne({ tenantId });
-  return session ? q.session(session).lean() : q.lean();
-}
-
-async function latestRateForPurity(tenantId, purity, session) {
-  if (!purity) return null;
-  const q = EcommerceGoldRate.findOne({
-    tenantId,
-    purity,
-    effectiveAt: { $lte: new Date() },
-  }).sort({ effectiveAt: -1, createdAt: -1 });
   return session ? q.session(session).lean() : q.lean();
 }
 
@@ -364,12 +353,13 @@ export async function createCustomerQuote(req, opts = {}) {
       let taxPaise = 0;
       const reserveLines = [];
 
+      const pricingAt = new Date();
       for (const line of cartLines) {
         const product = await EcommerceProduct.findOne({
           _id: line.productId,
           tenantId: req.auth.tenantId,
         }).session(session);
-        if (!product) {
+        if (!product || !isStorefrontProductEnabled(req.tenant, product)) {
           throw errors.business("PRODUCT_NOT_AVAILABLE", "A cart item is no longer available.", {
             productId: line.productId,
           });
@@ -391,14 +381,12 @@ export async function createCustomerQuote(req, opts = {}) {
             { productId: product._id },
           );
         }
-        const rateRow =
-          product.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-            ? await latestRateForPurity(req.auth.tenantId, product.purity, session)
-            : null;
+        const rateRow = await latestProductRate(req.auth.tenantId, product, { at: pricingAt, session });
         const estimate = computeProductPriceEstimate({
           product,
           rateRow,
           taxSettings,
+          atMs: pricingAt.getTime(),
         });
         if (!estimate.computable || estimate.preTaxSubtotalPaise == null) {
           throw new AppError(
@@ -438,6 +426,7 @@ export async function createCustomerQuote(req, opts = {}) {
             rateRow: rateRow
               ? {
                   id: rateRow._id,
+                  metal: productRateIdentity(product).metal,
                   purity: rateRow.purity,
                   ratePerGramPaise: rateRow.ratePerGramPaise,
                   effectiveAt: rateRow.effectiveAt,

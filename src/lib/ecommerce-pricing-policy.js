@@ -8,7 +8,7 @@ export const ECOMMERCE_FIXED_PRICE_NOTE =
   "Fixed base or sale price is all-inclusive (gold, making, stones, and other charges). Making and stone lines are not added again.";
 
 export const ECOMMERCE_OFFER_POLICY_NOTE =
-  "V1 offers apply only to the making charge on gold-rate-based products. They do not reduce total gold value or turn a dynamic product into a fixed total price.";
+  "V1 offers apply only to the making charge on rate-based products. They do not reduce metal value or turn a dynamic product into a fixed total price.";
 
 export function goldRateFreshness(rateRow, atMs = Date.now(), maxAgeMs = ECOMMERCE_GOLD_RATE_MAX_AGE_MS) {
   if (!rateRow?.effectiveAt) {
@@ -18,7 +18,10 @@ export function goldRateFreshness(rateRow, atMs = Date.now(), maxAgeMs = ECOMMER
   if (Number.isNaN(effectiveMs)) {
     return { fresh: false, code: "GOLD_RATE_INVALID", ageMs: null, maxAgeMs };
   }
-  const ageMs = Math.max(0, atMs - effectiveMs);
+  if (effectiveMs > atMs) {
+    return { fresh: false, code: "GOLD_RATE_NOT_EFFECTIVE", ageMs: null, maxAgeMs };
+  }
+  const ageMs = atMs - effectiveMs;
   if (ageMs > maxAgeMs) {
     return { fresh: false, code: "GOLD_RATE_STALE", ageMs, maxAgeMs };
   }

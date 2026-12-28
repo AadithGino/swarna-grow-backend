@@ -97,6 +97,7 @@ export function chooseBillingRate({ rateRule, bookedRate, liveRatePerGramPaise =
   const saved = () => buildSavedRateOption({
     ratePerGramPaise: bookedRate.ratePerGramPaise,
     purity: bookedRate.purity,
+    metal: bookedRate.metal ?? "GOLD",
     rateId: bookedRate.rateId ?? null,
     rateVersion: bookedRate.rateVersion ?? null,
     savedAt: bookedRate.savedAt ?? null,

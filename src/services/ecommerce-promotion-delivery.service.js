@@ -11,7 +11,7 @@ import { logger } from "../config/logger.js";
 import { randomToken } from "../lib/crypto.js";
 import { EcommerceCategory, EcommerceProduct, EcommercePromotionCampaign, Message, PushBroadcast, Tenant } from "../models/index.js";
 import { getQueue } from "../queues/index.js";
-import { isEcommerceOperational } from "../lib/ecommerce-access.js";
+import { isEcommerceOperational, isStorefrontProductEnabled } from "../lib/ecommerce-access.js";
 import {
   countPushAudience,
   createEcommercePromotionBroadcast,
@@ -121,6 +121,7 @@ async function refreshCampaignCopyForDelivery(campaign, tenant, atMs) {
   if (campaign.kind === EcommercePromotionKind.ECOMMERCE_GOLD_RATE) {
     const suggested = suggestEcommerceGoldRateNotificationCopy({
       purity: campaign.purity,
+      metal: campaign.rateMetal,
       ratePerGramPaise: campaign.ratePerGramPaise,
       effectiveAt: campaign.ecommerceEffectiveAt,
     });
@@ -134,7 +135,7 @@ async function refreshCampaignCopyForDelivery(campaign, tenant, atMs) {
       _id: campaign.productId,
       tenantId: campaign.tenantId,
     }).lean();
-    if (!product) return null;
+    if (!product || !isStorefrontProductEnabled(tenant, product)) return null;
   } else if (campaign.categoryId) {
     category = await EcommerceCategory.findOne({
       _id: campaign.categoryId,

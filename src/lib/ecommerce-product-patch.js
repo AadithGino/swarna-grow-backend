@@ -54,10 +54,12 @@ export function mergeOfferPatch(existing, incoming, { replaceEntire = false } = 
   return base;
 }
 
-function goldFieldsFromPatch(existing, patch) {
+function metalFieldsFromPatch(existing, patch) {
   return {
     purity: hasOwn(patch, "purity") ? patch.purity : existing.purity,
     goldWeightMg: hasOwn(patch, "goldWeightMg") ? patch.goldWeightMg : existing.goldWeightMg,
+    silverPurity: hasOwn(patch, "silverPurity") ? patch.silverPurity : existing.silverPurity,
+    silverWeightMg: hasOwn(patch, "silverWeightMg") ? patch.silverWeightMg : existing.silverWeightMg,
     makingChargeMode: hasOwn(patch, "makingChargeMode")
       ? patch.makingChargeMode
       : existing.makingChargeMode,
@@ -96,7 +98,7 @@ export function buildMergedProductForPatch(existing, patch) {
       merged.otherChargesPaise = null;
     } else {
       merged.fixedPricing = null;
-      Object.assign(merged, goldFieldsFromPatch(existing, patch));
+      Object.assign(merged, metalFieldsFromPatch(existing, patch));
       if (hasOwn(patch, "offer")) {
         merged.offer = mergeOfferPatch(null, patch.offer, { replaceEntire: true });
       } else {
@@ -116,12 +118,20 @@ export function buildMergedProductForPatch(existing, patch) {
     }
   } else {
     merged.fixedPricing = existing.fixedPricing ?? null;
-    Object.assign(merged, goldFieldsFromPatch(existing, patch));
+    Object.assign(merged, metalFieldsFromPatch(existing, patch));
     if (hasOwn(patch, "offer")) {
       merged.offer = mergeOfferPatch(existing.offer, patch.offer);
     } else {
       merged.offer = existing.offer ?? null;
     }
+  }
+
+  if (nextMode !== EcommercePriceMode.SILVER_RATE_BASED) {
+    merged.silverPurity = null;
+    merged.silverWeightMg = 0;
+  } else {
+    merged.purity = null;
+    merged.goldWeightMg = 0;
   }
 
   return merged;
@@ -140,7 +150,7 @@ export function validateProductScheduleWindows(product) {
       });
     }
   }
-  if (product.priceMode === EcommercePriceMode.GOLD_RATE_BASED && product.offer) {
+  if (product.priceMode !== EcommercePriceMode.FIXED && product.offer) {
     const start = scheduleInstantMs(product.offer.startsAt);
     const end = scheduleInstantMs(product.offer.endsAt);
     if (start != null && end != null && start > end) {
@@ -159,6 +169,8 @@ export const PRICING_PATCH_KEYS = [
   "offer",
   "purity",
   "goldWeightMg",
+  "silverPurity",
+  "silverWeightMg",
   "makingChargeMode",
   "makingCharge",
   "stones",

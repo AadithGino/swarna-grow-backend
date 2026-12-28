@@ -69,6 +69,8 @@ export const ecommerceProductCreateBody = z
     imageUploadIds: z.array(z.string()).max(12).optional(),
     featured: z.boolean().optional(),
     purity: enumSchema(E.EcommerceGoldPurity).optional(),
+    silverPurity: enumSchema(E.EcommerceSilverPurity).optional(),
+    silverWeightMg: z.number().int().min(0).optional(),
     goldWeightMg: z.number().int().min(0).optional(),
     makingChargeMode: enumSchema(E.EcommerceMakingChargeMode).optional(),
     makingCharge: makingChargeBody,
@@ -149,9 +151,9 @@ export const ecommerceBannerPatchBody = ecommerceBannerCreateBody.partial().exte
   expectedVersion: z.number().int().positive(),
 });
 
-export const ecommerceGoldRateBody = z
+const storefrontRateBody = (purities) => z
   .object({
-    purity: enumSchema(E.EcommerceGoldPurity),
+    purity: enumSchema(purities),
     ratePerGramPaise: z.number().int().min(1),
     effectiveTiming: z.enum(["NOW", "SCHEDULED"]).optional(),
     effectiveAt: z.string().datetime().optional(),
@@ -180,6 +182,9 @@ export const ecommerceGoldRateBody = z
       });
     }
   });
+
+export const ecommerceGoldRateBody = storefrontRateBody(E.EcommerceGoldPurity);
+export const ecommerceSilverRateBody = storefrontRateBody(E.EcommerceSilverPurity);
 
 const taxRateLine = z.object({
   code: z.string().trim().min(1).max(32),

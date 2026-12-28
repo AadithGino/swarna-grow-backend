@@ -1,13 +1,25 @@
 import {
+  latestProductRate,
+  latestStorefrontRate,
+  loadProductRates,
+  productRateIdentity,
+  productRateKey,
+  storefrontRateModel,
+} from "../lib/ecommerce-storefront-rates.js";
+import { goldRateFreshness } from "../lib/ecommerce-pricing-policy.js";
+import {
   AuditEntityType,
+  EcommerceBookingStatus,
+  EcommerceGoldPurity,
+  EcommerceSilverPurity,
   EcommerceProductStatus,
   EcommercePriceMode,
   UploadPurpose,
 } from "../constants/enums.js";
 import {
+  EcommerceBooking,
   EcommerceCategory,
   EcommerceFulfilmentSettings,
-  EcommerceGoldRate,
   EcommerceProduct,
   EcommerceTaxSettings,
 } from "../models/index.js";
@@ -16,6 +28,9 @@ import {
   assertEcommerceCatalogWrite,
   assertEcommerceOperational,
   isEcommerceCatalogWriteAllowed,
+  isEcommerceOperational,
+  isStorefrontProductEnabled,
+  isStorefrontSilverEnabled,
   presentEcommerceAccessStateForTenant,
 } from "../lib/ecommerce-access.js";
 import { customerHasEcommerceOrderHistory } from "../lib/ecommerce-tenant-history.js";
@@ -62,17 +77,6 @@ export async function loadTaxSettings(tenantId) {
   return EcommerceTaxSettings.findOne({ tenantId }).lean();
 }
 
-async function latestRateForPurity(tenantId, purity, at = new Date()) {
-  if (!purity) return null;
-  return EcommerceGoldRate.findOne({
-    tenantId,
-    purity,
-    effectiveAt: { $lte: at },
-  })
-    .sort({ effectiveAt: -1, createdAt: -1 })
-    .lean();
-}
-
 function mapCategory(row, uploadById = null) {
   const imageUploadId = row.imageUploadId ?? null;
   return {
@@ -92,7 +96,7 @@ function mapCategory(row, uploadById = null) {
   };
 }
 
-function mapProduct(row, { includePricing = false, tenant, rateRow, taxSettings, uploadById = null } = {}) {
+function mapProduct(row, { includePricing = false, tenant, rateRow, taxSettings, uploadById = null, at } = {}) {
   const base = {
     id: row._id,
     name: row.name,
@@ -110,6 +114,9 @@ function mapProduct(row, { includePricing = false, tenant, rateRow, taxSettings,
     status: row.status,
     purity: row.purity ?? null,
     goldWeightMg: row.goldWeightMg ?? 0,
+    ...(row.priceMode === EcommercePriceMode.SILVER_RATE_BASED
+      ? { silverPurity: row.silverPurity, silverWeightMg: row.silverWeightMg }
+      : {}),
     makingChargeMode: row.makingChargeMode ?? null,
     makingCharge: row.makingCharge ?? {},
     stones: row.stones ?? [],
@@ -127,6 +134,7 @@ function mapProduct(row, { includePricing = false, tenant, rateRow, taxSettings,
     product: row,
     rateRow,
     taxSettings,
+    atMs: at?.getTime(),
   });
   return {
     ...base,
@@ -142,11 +150,17 @@ function presentPricingEstimate(estimate) {
     ...estimate,
     preTaxSubtotal: moneyOrNull(estimate.preTaxSubtotalPaise),
     displayTotal: moneyOrNull(estimate.displayTotalPaise),
-    gold: {
-      ...estimate.gold,
-      goldValue: moneyRef(estimate.gold.goldValuePaise),
-      ratePerGram: moneyRef(estimate.gold.ratePerGramPaise ?? 0),
-    },
+    ...(estimate.silver
+      ? { silver: {
+          ...estimate.silver,
+          silverValue: moneyRef(estimate.silver.silverValuePaise),
+          ratePerGram: moneyOrNull(estimate.silver.ratePerGramPaise),
+        } }
+      : { gold: {
+          ...estimate.gold,
+          goldValue: moneyRef(estimate.gold.goldValuePaise),
+          ratePerGram: moneyRef(estimate.gold.ratePerGramPaise ?? 0),
+        } }),
     making: {
       ...estimate.making,
       beforeOffer: moneyRef(estimate.making.beforeOfferPaise),
@@ -172,23 +186,9 @@ async function loadTaxSettingsScoped(tenantId, session) {
   return session ? q.session(session).lean() : q.lean();
 }
 
-async function latestRateForPurityScoped(tenantId, purity, at = new Date(), session) {
-  if (!purity) return null;
-  const q = EcommerceGoldRate.findOne({
-    tenantId,
-    purity,
-    effectiveAt: { $lte: at },
-  })
-    .sort({ effectiveAt: -1, createdAt: -1 });
-  return session ? q.session(session).lean() : q.lean();
-}
-
 async function mapProductWithPricing(row, { tenant, tenantId, session } = {}) {
   const taxSettings = await loadTaxSettingsScoped(tenantId, session);
-  const rateRow =
-    row.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-      ? await latestRateForPurityScoped(tenantId, row.purity, new Date(), session)
-      : null;
+  const rateRow = await latestProductRate(tenantId, row, { session });
   return mapProduct(row, {
     includePricing: true,
     tenant,
@@ -266,10 +266,7 @@ function mapTaxSettingsRow(row) {
 
 async function assertPublishPricingReady(product, tenantId, session) {
   const taxSettings = await loadTaxSettingsScoped(tenantId, session);
-  const rateRow =
-    product.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-      ? await latestRateForPurityScoped(tenantId, product.purity, new Date(), session)
-      : null;
+  const rateRow = await latestProductRate(tenantId, product, { session });
   const estimate = computeProductPriceEstimate({ product, rateRow, taxSettings });
   if (!estimate.computable) {
     throw errors.validation(
@@ -415,6 +412,9 @@ export async function archiveCategory(req) {
 }
 
 function validateProductPricingFields(body) {
+  if (body.priceMode !== EcommercePriceMode.SILVER_RATE_BASED && (body.silverPurity || body.silverWeightMg > 0)) {
+    throw errors.validation([{ field: "pricing", message: "Silver weight and purity require silver rate pricing." }]);
+  }
   if (body.priceMode === EcommercePriceMode.FIXED) {
     const base = body.fixedPricing?.basePricePaise;
     if (base == null || base < 0) {
@@ -424,8 +424,16 @@ function validateProductPricingFields(body) {
     }
     if (body.offer) {
       throw errors.validation([
-        { field: "offer", message: "Offers on making charge apply only to gold-rate-based products." },
+        { field: "offer", message: "Offers on making charge apply only to rate-based products." },
       ]);
+    }
+  }
+  if (body.priceMode === EcommercePriceMode.SILVER_RATE_BASED) {
+    if (!body.silverPurity || !(body.silverWeightMg > 0) || !body.makingChargeMode) {
+      throw errors.validation([{ field: "pricing", message: "Silver purity, positive silver weight, and a making charge mode are required." }]);
+    }
+    if (body.purity || body.goldWeightMg > 0) {
+      throw errors.validation([{ field: "pricing", message: "Silver products require silver pricing fields." }]);
     }
   }
   if (body.priceMode === EcommercePriceMode.GOLD_RATE_BASED) {
@@ -456,20 +464,16 @@ export async function listProducts(req) {
     cursor: req.query.cursor,
   });
   const taxSettings = await loadTaxSettings(req.auth.tenantId);
-  const purities = [...new Set(
-    result.data
-      .filter((row) => row.priceMode === EcommercePriceMode.GOLD_RATE_BASED && row.purity)
-      .map((row) => row.purity),
-  )];
-  const rates = await Promise.all(purities.map((purity) => latestRateForPurity(req.auth.tenantId, purity)));
-  const rateByPurity = new Map(purities.map((purity, index) => [purity, rates[index]]));
+  const at = new Date();
+  const rates = req.query.includePricing === "true" ? await loadProductRates(req.auth.tenantId, result.data, { at }) : new Map();
   const uploadById = await uploadMapForIds(
     result.data.flatMap((row) => row.imageUploadIds ?? []),
   );
   const items = result.data.map((row) => mapProduct(row, {
     includePricing: req.query.includePricing === "true",
     tenant: req.tenant,
-    rateRow: row.priceMode === EcommercePriceMode.GOLD_RATE_BASED ? rateByPurity.get(row.purity) ?? null : null,
+    rateRow: rates.get(productRateKey(row)),
+    at,
     taxSettings,
     uploadById,
   }));
@@ -479,6 +483,7 @@ export async function listProducts(req) {
 export async function createProduct(req) {
   assertEcommerceCatalogWrite(req.tenant);
   validateProductPricingFields(req.body);
+  validateProductScheduleWindows(req.body);
   return withTransaction(async (session) => {
     const slug = normalizeEcommerceSlug(req.body.slug ?? req.body.name);
     if (req.body.categoryId) {
@@ -501,6 +506,8 @@ export async function createProduct(req) {
             status: EcommerceProductStatus.DRAFT,
             purity: req.body.purity ?? null,
             goldWeightMg: req.body.goldWeightMg ?? 0,
+            silverPurity: req.body.silverPurity ?? null,
+            silverWeightMg: req.body.silverWeightMg ?? 0,
             makingChargeMode: req.body.makingChargeMode ?? null,
             makingCharge: req.body.makingCharge ?? {},
             stones: req.body.stones ?? [],
@@ -546,10 +553,7 @@ export async function getProduct(req) {
   }).lean();
   if (!row) throw errors.notFound("Product");
   const taxSettings = await loadTaxSettings(req.auth.tenantId);
-  const rateRow =
-    row.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-      ? await latestRateForPurity(req.auth.tenantId, row.purity)
-      : null;
+  const rateRow = await latestProductRate(req.auth.tenantId, row);
   return mapProduct(row, {
     includePricing: true,
     tenant: req.tenant,
@@ -584,6 +588,26 @@ export async function patchProduct(req) {
     if (patch.slug != null) patch.slug = normalizeEcommerceSlug(patch.slug);
     const merged = buildMergedProductForPatch(before, patch);
     validateProductPricingFields(merged);
+    const previousRate = productRateIdentity(before);
+    const nextRate = productRateIdentity(merged);
+    if (before.priceMode === EcommercePriceMode.FIXED && nextRate?.metal === "SILVER"
+      && before.fixedPricing?.salePricePaise != null
+      && (!before.fixedPricing.saleEndsAt || new Date(before.fixedPricing.saleEndsAt) >= new Date())) {
+      throw errors.conflict("PRODUCT_HAS_FIXED_PRICE_SALE", "Remove the current or scheduled fixed-price sale before switching to silver rate pricing.");
+    }
+    const changesSilverIdentity = (previousRate?.metal === "SILVER" || nextRate?.metal === "SILVER")
+      && (productRateKey(before) !== productRateKey(merged) || previousRate?.weightMg !== nextRate?.weightMg);
+    if (changesSilverIdentity && await EcommerceBooking.exists({
+      tenantId: req.auth.tenantId,
+      productId: row._id,
+      status: { $in: [
+        EcommerceBookingStatus.PENDING_ADVANCE,
+        EcommerceBookingStatus.CONFIRMED,
+        EcommerceBookingStatus.BALANCE_PENDING,
+      ] },
+    }).session(session)) {
+      throw errors.conflict("PRODUCT_HAS_ACTIVE_BOOKINGS", "Complete or cancel existing bookings before changing metal, purity or weight.");
+    }
     validateProductScheduleWindows(merged);
     const pricingAssign = pricingFieldsFromPatchAssign(merged, patch);
     const nextCategoryId =
@@ -746,15 +770,12 @@ export async function previewProductPrice(req) {
   }).lean();
   if (!row) throw errors.notFound("Product");
   const taxSettings = await loadTaxSettings(req.auth.tenantId);
-  const rateRow =
-    row.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-      ? await latestRateForPurity(req.auth.tenantId, row.purity)
-      : null;
+  const rateRow = await latestProductRate(req.auth.tenantId, row);
   const estimate = computeProductPriceEstimate({ product: row, rateRow, taxSettings });
   return presentPricingEstimate(estimate);
 }
 
-export async function setEcommerceGoldRate(req) {
+export async function setEcommerceGoldRate(req, metal = "GOLD") {
   assertEcommerceCatalogWrite(req.tenant);
   const notificationIntent = req.body.notification;
   const {
@@ -771,7 +792,7 @@ export async function setEcommerceGoldRate(req) {
   const { effectiveAt } = resolveEcommerceGoldRateEffectiveAt(req.body);
   const mapped = await withTransaction(async (session) => {
     const row = (
-      await EcommerceGoldRate.create(
+      await storefrontRateModel(metal).create(
         [
           {
             _id: createId("egrt"),
@@ -787,7 +808,7 @@ export async function setEcommerceGoldRate(req) {
     )[0];
     await writeAudit({
       req,
-      action: "ECOMMERCE_GOLD_RATE_SET",
+      action: `ECOMMERCE_${metal}_RATE_SET`,
       entityType: AuditEntityType.ECOMMERCE_GOLD_RATE,
       entityId: row._id,
       after: row.toObject(),
@@ -795,6 +816,7 @@ export async function setEcommerceGoldRate(req) {
     });
     if (notificationIntent?.enabled) {
       const intent = buildEcommerceGoldRateNotificationIntent(req, row.toObject(), {
+        metal,
         effectiveTiming: req.body.effectiveTiming ?? (req.body.effectiveAt ? "SCHEDULED" : "NOW"),
       });
       if (intent.skip) {
@@ -830,10 +852,10 @@ export async function setEcommerceGoldRate(req) {
   return mapped;
 }
 
-export async function listEcommerceGoldRates(req) {
+export async function listEcommerceGoldRates(req, metal = "GOLD") {
   const filter = {};
   if (req.query.purity) filter.purity = req.query.purity;
-  const result = await paginate(EcommerceGoldRate, {
+  const result = await paginate(storefrontRateModel(metal), {
     scope: { tenantId: req.auth.tenantId },
     filters: filter,
     sort: "effectiveAt:desc",
@@ -858,27 +880,58 @@ export async function listEcommerceGoldRates(req) {
   };
 }
 
-export async function getEcommerceGoldRatesCurrent(req) {
-  const purities = ["18K", "22K", "24K"];
+function loadCurrentStorefrontGoldRates(tenantId, at, metal = "GOLD") {
+  const purities = metal === "SILVER" ? EcommerceSilverPurity : EcommerceGoldPurity;
+  return Promise.all(
+    Object.values(purities).map(async (purity) => ({
+      purity,
+      row: await latestStorefrontRate(tenantId, metal, purity, { at }),
+    })),
+  );
+}
+
+export async function listCustomerStorefrontGoldRates(req, at) {
+  if (!isEcommerceOperational(req.tenant)) return [];
+  const rates = await loadCurrentStorefrontGoldRates(req.auth.tenantId, at);
+  return rates.map(({ purity, row }) => ({
+    purity,
+    ratePerGramPaise: row?.ratePerGramPaise ?? null,
+    effectiveAt: row?.effectiveAt ?? null,
+  }));
+}
+
+export async function listCustomerStorefrontSilverRates(req, at) {
+  if (!isEcommerceOperational(req.tenant) || !isStorefrontSilverEnabled(req.tenant)) return [];
+  const rates = await loadCurrentStorefrontGoldRates(req.auth.tenantId, at, "SILVER");
+  return rates.map(({ purity, row }) => {
+    const fresh = goldRateFreshness(row, at.getTime()).fresh;
+    return {
+      purity,
+      ratePerGramPaise: fresh ? row.ratePerGramPaise : null,
+      effectiveAt: row?.effectiveAt ?? null,
+      status: fresh ? "OK" : row ? "STALE_RATE" : "RATE_UNAVAILABLE",
+    };
+  });
+}
+
+export async function getEcommerceGoldRatesCurrent(req, metal = "GOLD") {
   const at = req.query.at ? new Date(req.query.at) : new Date();
-  const rows = await Promise.all(
-    purities.map(async (purity) => {
-      const row = await latestRateForPurity(req.auth.tenantId, purity, at);
-      return row
-        ? {
-            purity,
-            id: row._id,
-            ratePerGramPaise: row.ratePerGramPaise,
-            ratePerGram: moneyRef(row.ratePerGramPaise),
-            effectiveAt: row.effectiveAt,
-            source: row.source ?? null,
-            sourceKind: rateSourceKind(row.source),
-            marketRatePerGramPaise: row.marketRatePerGramPaise ?? null,
-            updatedAt: row.createdAt ?? null,
-            version: row.version,
-          }
-        : { purity, id: null, ratePerGramPaise: null, ratePerGram: null, effectiveAt: null, source: null, sourceKind: null, marketRatePerGramPaise: null, updatedAt: null, version: null };
-    }),
+  const rates = await loadCurrentStorefrontGoldRates(req.auth.tenantId, at, metal);
+  const rows = rates.map(({ purity, row }) =>
+    row
+      ? {
+          purity,
+          id: row._id,
+          ratePerGramPaise: row.ratePerGramPaise,
+          ratePerGram: moneyRef(row.ratePerGramPaise),
+          effectiveAt: row.effectiveAt,
+          source: row.source ?? null,
+          sourceKind: rateSourceKind(row.source),
+          marketRatePerGramPaise: row.marketRatePerGramPaise ?? null,
+          updatedAt: row.createdAt ?? null,
+          version: row.version,
+        }
+      : { purity, id: null, ratePerGramPaise: null, ratePerGram: null, effectiveAt: null, source: null, sourceKind: null, marketRatePerGramPaise: null, updatedAt: null, version: null },
   );
   return { rates: rows, asOf: at.toISOString() };
 }
@@ -1035,6 +1088,7 @@ export async function shopListProducts(req) {
   const filter = {
     status: EcommerceProductStatus.PUBLISHED,
     $and: [storefrontVisibility],
+    ...(isStorefrontSilverEnabled(req.tenant) ? {} : { priceMode: { $ne: EcommercePriceMode.SILVER_RATE_BASED } }),
   };
   if (req.query.categoryId) {
     if (!activeCategories.includes(req.query.categoryId)) {
@@ -1062,17 +1116,17 @@ export async function shopListProducts(req) {
   const uploadById = await uploadMapForIds(
     result.data.flatMap((row) => row.imageUploadIds ?? []),
   );
+  const at = new Date();
+  const rates = await loadProductRates(req.auth.tenantId, result.data, { at });
   const items = [];
   for (const row of result.data) {
-    const rateRow =
-      row.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-        ? await latestRateForPurity(req.auth.tenantId, row.purity)
-        : null;
+    const rateRow = rates.get(productRateKey(row));
     const mapped = mapProduct(row, {
       includePricing: true,
       tenant: req.tenant,
       rateRow,
       taxSettings,
+      at,
       uploadById,
     });
     const availability = await loadInventoryAvailability(req.auth.tenantId, row._id);
@@ -1093,14 +1147,11 @@ export async function shopGetProduct(req) {
     $or: [{ _id: key }, { slug: key }],
   }).lean();
   if (!row) throw errors.notFound("Product");
-  if (!(await isProductVisibleOnStorefront(row, req.auth.tenantId))) {
+  if (!isStorefrontProductEnabled(req.tenant, row) || !(await isProductVisibleOnStorefront(row, req.auth.tenantId))) {
     throw errors.notFound("Product");
   }
   const taxSettings = await loadTaxSettings(req.auth.tenantId);
-  const rateRow =
-    row.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-      ? await latestRateForPurity(req.auth.tenantId, row.purity)
-      : null;
+  const rateRow = await latestProductRate(req.auth.tenantId, row);
   const uploadById = await uploadMapForIds(row.imageUploadIds ?? []);
   const mapped = mapProduct(row, {
     includePricing: true,

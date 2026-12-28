@@ -1,3 +1,4 @@
+import { isStorefrontSilverEnabled } from "../lib/ecommerce-access.js";
 import { AppError, errors } from "../lib/app-error.js";
 import { createId } from "../lib/ids.js";
 import { withTransaction } from "../lib/transaction.js";
@@ -26,10 +27,10 @@ import {
 } from "../lib/ecommerce-booking-policy.js";
 import {
   bookedRateFromRow,
-  latestRateForPurity,
   loadBookingPricingContext,
   priceBookingInvoice,
 } from "../lib/ecommerce-booking-pricing.js";
+import { latestProductRate, productRateIdentity } from "../lib/ecommerce-storefront-rates.js";
 import { resolveBookingPolicy } from "./ecommerce-booking-policy.service.js";
 import {
   EcommerceBookingPaymentStatus,
@@ -55,6 +56,7 @@ import {
   EcommerceProduct,
   EcommerceStockReservation,
   EcommerceFulfilmentSettings,
+  Tenant,
 } from "../models/index.js";
 
 /**
@@ -115,6 +117,12 @@ async function assertBookable({ tenantId, productId, pickupBranchId, session }) 
   const product = await EcommerceProduct.findOne({ _id: productId, tenantId }).session(session).lean();
   if (!product || product.status !== EcommerceProductStatus.PUBLISHED) {
     throw errors.business("PRODUCT_NOT_AVAILABLE", "Product is not published.", { productId });
+  }
+  if (productRateIdentity(product)?.metal === "SILVER") {
+    const tenant = await Tenant.findById(tenantId).select("operations.ecommerceSilverEnabled").session(session).lean();
+    if (!isStorefrontSilverEnabled(tenant)) {
+      throw errors.business("PRODUCT_NOT_AVAILABLE", "New silver bookings are paused.", { productId });
+    }
   }
   if (product.categoryId) {
     const cat = await EcommerceCategory.findOne({ _id: product.categoryId, tenantId, active: true }).session(session);
@@ -184,10 +192,10 @@ export async function createBooking({
       }
       const inventoryPolicy = EcommerceStockPolicy.QUANTITY_TRACKED;
       const context = await loadBookingPricingContext({ tenantId, pickupBranchId, session });
-      const liveRateRow = product.priceMode === "FIXED" ? null : await latestRateForPurity(tenantId, product.purity, session);
+      const liveRateRow = await latestProductRate(tenantId, product, { at, session });
       const quoted = priceBookingInvoice({ product, context, stage: "ADVANCE_QUOTE", liveRateRow, stockPolicy: inventoryPolicy, at });
       const advanceRequiredPaise = computeAdvancePaise(policy, quoted.totalPaise);
-      // The customer agreed to specific terms: the gold rate, the estimate it gives, and the advance.
+      // The customer agreed to specific terms: the metal rate, the estimate it gives, and the advance.
       // A fixed advance can hide a rate move (a percentage floor, a cap), so all three are checked.
       // If any moved since, nothing is held: they see the new quote and must accept it again.
       const quotedRate = liveRateRow?.ratePerGramPaise ?? null;
@@ -206,7 +214,21 @@ export async function createBooking({
       }
       const { id, bookingNumber } = newBookingId();
       const dueAt = advanceDueAt(policy, at);
-      const bookedRate = bookedRateFromRow(liveRateRow);
+      const bookedRate = bookedRateFromRow(liveRateRow, productRateIdentity(product)?.metal);
+      const silverProductPricing = bookedRate?.metal === "SILVER" ? {
+        priceMode: product.priceMode,
+        silverPurity: product.silverPurity,
+        silverWeightMg: product.silverWeightMg,
+        makingChargeMode: product.makingChargeMode,
+        makingCharge: product.makingCharge,
+        offer: product.offer,
+        stones: product.stones,
+        stoneChargePaise: product.stoneChargePaise,
+        otherChargesPaise: product.otherChargesPaise,
+        taxClassification: product.taxClassification,
+        hsnSacCode: product.hsnSacCode,
+        hsnSacType: product.hsnSacType,
+      } : undefined;
 
       await reserveStockForBooking({ tenantId, bookingId: id, productId, quantity: 1, holdExpiresAt: dueAt, session });
 
@@ -227,7 +249,7 @@ export async function createBooking({
           snapshot: policy,
           termsAcceptedAt: at,
         },
-        estimate: { totalPaise: quoted.totalPaise, quotedAt: at, lines: quoted.lines },
+        estimate: { totalPaise: quoted.totalPaise, quotedAt: at, lines: quoted.lines, silverProductPricing },
         ...(bookedRate ? { bookedRate } : {}),
         advance: { requiredPaise: advanceRequiredPaise, capturedPaise: 0 },
         advanceDueAt: dueAt,
@@ -362,10 +384,18 @@ function bookedRateOf(booking) {
 async function priceFinalBilling({ booking, tenantId, at, session }) {
   const product = await EcommerceProduct.findOne({ _id: booking.productId, tenantId }).session(session).lean();
   if (!product) throw errors.business("PRODUCT_NOT_AVAILABLE", "Product no longer exists.", { productId: booking.productId });
+  const savedSilverPricing = booking.estimate?.silverProductPricing;
+  if (!savedSilverPricing && productRateIdentity(product)?.metal === "SILVER"
+    && bookedRateOf(booking)?.metal !== "SILVER") {
+    throw errors.conflict("BOOKING_PRODUCT_CHANGED", "This booking was placed before the product changed to silver.");
+  }
+  const billableProduct = savedSilverPricing
+    ? { ...product, ...savedSilverPricing, name: booking.productName, sku: booking.sku }
+    : product;
   const context = await loadBookingPricingContext({ tenantId, pickupBranchId: booking.pickupBranchId, session });
-  const liveRateRow = product.priceMode === "FIXED" ? null : await latestRateForPurity(tenantId, product.purity, session);
+  const liveRateRow = await latestProductRate(tenantId, billableProduct, { at, session });
   const invoice = priceBookingInvoice({
-    product,
+    product: billableProduct,
     context,
     stage: "FINAL",
     rateRule: booking.policy.snapshot.rateRule,
@@ -705,7 +735,7 @@ export async function previewBooking({ tenantId, productId, pickupBranchId, at =
   const product = await assertBookable({ tenantId, productId, pickupBranchId, session: null });
   const { policy } = await resolveBookingPolicy({ tenantId, product, pickupBranchId });
   const context = await loadBookingPricingContext({ tenantId, pickupBranchId });
-  const liveRateRow = product.priceMode === "FIXED" ? null : await latestRateForPurity(tenantId, product.purity);
+  const liveRateRow = await latestProductRate(tenantId, product, { at });
   const quoted = priceBookingInvoice({
     product, context, stage: "ADVANCE_QUOTE", liveRateRow, stockPolicy: EcommerceStockPolicy.QUANTITY_TRACKED, at,
   });

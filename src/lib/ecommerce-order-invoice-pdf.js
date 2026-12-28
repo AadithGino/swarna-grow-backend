@@ -53,14 +53,18 @@ function paymentStatusLabel(order) {
 async function linePresentation(tenantId, line) {
   const details = [];
   if (line.sku) details.push(`SKU: ${line.sku}`);
+  const estimate = line.pricingSnapshot?.estimate;
+  const soldMetal = estimate?.silver ?? estimate?.gold;
+  if (soldMetal?.purity) details.push(`Purity: ${estimate.silver ? "Silver " : ""}${soldMetal.purity}`);
+  if (soldMetal?.weightMg) details.push(`Weight: ${(soldMetal.weightMg / 1000).toFixed(3)} grams`);
   let image = null;
   if (tenantId && line.productId) {
     try {
       const product = await EcommerceProduct.findOne({ _id: line.productId, tenantId })
         .select("imageUploadIds sku purity goldWeightMg")
         .lean();
-      if (product?.purity) details.push(`Purity: ${product.purity}`);
-      if (product?.goldWeightMg) details.push(`Weight: ${(product.goldWeightMg / 1000).toFixed(3)} grams`);
+      if (!soldMetal && product?.purity) details.push(`Purity: ${product.purity}`);
+      if (!soldMetal && product?.goldWeightMg) details.push(`Weight: ${(product.goldWeightMg / 1000).toFixed(3)} grams`);
       const uploadId = product?.imageUploadIds?.[0];
       image = await loadUploadPng(tenantId, uploadId, 160);
     } catch {

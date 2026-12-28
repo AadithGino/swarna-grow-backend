@@ -1,7 +1,7 @@
 import { createId } from "../lib/ids.js";
 import { errors } from "../lib/app-error.js";
 import { withTransaction } from "../lib/transaction.js";
-import { assertEcommerceOperational } from "../lib/ecommerce-access.js";
+import { assertEcommerceOperational, isStorefrontProductEnabled } from "../lib/ecommerce-access.js";
 import {
   loadInventoryAvailability,
   mapPublicAvailability,
@@ -245,7 +245,8 @@ export async function putCustomerCart(req) {
         tenantId: req.auth.tenantId,
         status: EcommerceProductStatus.PUBLISHED,
       }).session(session);
-      if (!product) {
+      if (!product || (!isStorefrontProductEnabled(req.tenant, product)
+        && !(cart.lines ?? []).some((saved) => saved.productId === productId && saved.quantity >= quantity))) {
         throw errors.validation([{ field: "lines", message: `Product ${productId} is not available.` }]);
       }
       const availability = await loadInventoryAvailability(

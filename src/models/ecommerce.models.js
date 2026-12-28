@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import {
   EcommerceGoldPurity,
+  EcommerceSilverPurity,
   EcommerceHsnSacType,
   EcommerceMakingChargeMode,
   EcommerceOfferType,
@@ -94,6 +95,8 @@ const productSchema = new mongoose.Schema(
     featured: { type: Boolean, default: false },
     status: enumField(EcommerceProductStatus, { default: EcommerceProductStatus.DRAFT }),
     purity: enumField(EcommerceGoldPurity),
+    silverPurity: enumField(EcommerceSilverPurity),
+    silverWeightMg: integerField({ min: 0 }),
     goldWeightMg: integerField({ min: 0 }),
     makingChargeMode: enumField(EcommerceMakingChargeMode),
     makingCharge: makingChargeSchema,
@@ -123,24 +126,27 @@ productSchema.index(
 productSchema.index({ tenantId: 1, status: 1, featured: -1, updatedAt: -1 });
 productSchema.index({ tenantId: 1, categoryId: 1, status: 1 });
 
-const ecommerceGoldRateSchema = new mongoose.Schema(
-  {
-    _id: stringId("egrt"),
-    tenantId: tenantField,
-    purity: enumField(EcommerceGoldPurity, { required: true }),
-    ratePerGramPaise: integerField({ required: true, min: 1 }),
-    effectiveAt: { type: Date, required: true },
-    /** "AKGSMA_AUTO" or "NEBULA_AUTO" when written automatically; empty for rates staff typed in. */
-    source: String,
-    /** Board price before the jeweller's margin (auto rates only). */
-    marketRatePerGramPaise: optionalIntegerField({ min: 1 }),
-    enteredBy: String,
-    version: versionField,
-  },
-  baseOptions,
-);
-ecommerceGoldRateSchema.plugin(immutablePlugin);
-ecommerceGoldRateSchema.index({ tenantId: 1, purity: 1, effectiveAt: -1, createdAt: -1 });
+function storefrontRateSchema(purities) {
+  const schema = new mongoose.Schema(
+    {
+      _id: stringId("egrt"),
+      tenantId: tenantField,
+      purity: enumField(purities, { required: true }),
+      ratePerGramPaise: integerField({ required: true, min: 1 }),
+      effectiveAt: { type: Date, required: true },
+      /** "AKGSMA_AUTO" or "NEBULA_AUTO" when written automatically; empty for rates staff typed in. */
+      source: String,
+      /** Board price before the jeweller's margin (auto rates only). */
+      marketRatePerGramPaise: optionalIntegerField({ min: 1 }),
+      enteredBy: String,
+      version: versionField,
+    },
+    baseOptions,
+  );
+  schema.plugin(immutablePlugin);
+  schema.index({ tenantId: 1, purity: 1, effectiveAt: -1, createdAt: -1 });
+  return schema;
+}
 
 const taxRateLineSchema = new mongoose.Schema(
   {
@@ -240,6 +246,7 @@ const promotionCampaignSchema = new mongoose.Schema(
     dispatchReconciledAt: Date,
     rateId: String,
     rateSource: { type: String, enum: ["SCHEME", "ECOMMERCE"] },
+    rateMetal: { type: String, enum: ["GOLD", "SILVER"] },
     purity: String,
     ratePerGramPaise: optionalIntegerField({ min: 0 }),
     schemeEffectiveDate: String,
@@ -263,7 +270,8 @@ promotionCampaignSchema.index(
 export const EcommerceCategory = mongoose.model("EcommerceCategory", categorySchema);
 export const EcommerceBanner = mongoose.model("EcommerceBanner", bannerSchema);
 export const EcommerceProduct = mongoose.model("EcommerceProduct", productSchema);
-export const EcommerceGoldRate = mongoose.model("EcommerceGoldRate", ecommerceGoldRateSchema);
+export const EcommerceGoldRate = mongoose.model("EcommerceGoldRate", storefrontRateSchema(EcommerceGoldPurity));
+export const EcommerceSilverRate = mongoose.model("EcommerceSilverRate", storefrontRateSchema(EcommerceSilverPurity));
 export const EcommerceTaxSettings = mongoose.model("EcommerceTaxSettings", taxSettingsSchema);
 export const EcommercePromotionCampaign = mongoose.model(
   "EcommercePromotionCampaign",

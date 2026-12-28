@@ -35,11 +35,12 @@ export function suggestSchemeGoldRateNotificationCopy({ ratePerGramPaise, effect
   };
 }
 
-export function suggestEcommerceGoldRateNotificationCopy({ purity, ratePerGramPaise, effectiveAt }) {
+export function suggestEcommerceGoldRateNotificationCopy({ purity, ratePerGramPaise, effectiveAt, metal = "GOLD" }) {
   const rateDisplay = moneyRef(ratePerGramPaise).amountDisplay;
+  const label = metal.toLowerCase();
   return {
-    title: `${purity} shop gold rate updated`,
-    body: `Shop gold rate: ${rateDisplay}/g for ${purity} gold. Making charges and applicable taxes are calculated separately.`,
+    title: `${purity} shop ${label} rate updated`,
+    body: `Shop ${label} rate: ${rateDisplay}/g for ${purity} ${label}. Making charges and applicable taxes are calculated separately.`,
     effectiveLabel: formatEcommerceEffectiveAt(effectiveAt),
   };
 }

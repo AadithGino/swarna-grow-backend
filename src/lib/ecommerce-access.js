@@ -1,3 +1,4 @@
+import { EcommercePriceMode } from "../constants/enums.js";
 import { AppError } from "./app-error.js";
 import { isPlanFeatureEnabled } from "./feature-entitlements.js";
 import { tenantHasEcommerceOrderHistory } from "./ecommerce-tenant-history.js";
@@ -26,6 +27,14 @@ export async function presentEcommerceAccessStateForTenant(tenant) {
 
 export function isEcommerceOperational(tenant) {
   return presentEcommerceAccessState(tenant).active;
+}
+
+export function isStorefrontSilverEnabled(tenant) {
+  return tenant?.operations?.ecommerceSilverEnabled === true;
+}
+
+export function isStorefrontProductEnabled(tenant, product) {
+  return product.priceMode !== EcommercePriceMode.SILVER_RATE_BASED || isStorefrontSilverEnabled(tenant);
 }
 
 export function assertCanEnableEcommerceStore(tenant) {

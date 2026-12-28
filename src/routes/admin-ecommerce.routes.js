@@ -16,6 +16,7 @@ import {
   ecommerceBannerCreateBody,
   ecommerceBannerPatchBody,
   ecommerceGoldRateBody,
+  ecommerceSilverRateBody,
   ecommerceProductCreateBody,
   ecommerceProductPatchBody,
   ecommercePublishProductBody,
@@ -326,6 +327,18 @@ adminEcommerceRouter.get(
 adminEcommerceRouter.get(
   "/ecommerce/gold-rates/current",
   ...guarded(Permission.ECOMMERCE_READ, asyncHandler(controller.goldRatesCurrent)),
+);
+adminEcommerceRouter.post(
+  "/ecommerce/silver-rates",
+  ...guarded(Permission.ECOMMERCE_WRITE, validate({ body: ecommerceSilverRateBody }), idempotent, asyncHandler(controller.setSilverRate)),
+);
+adminEcommerceRouter.get(
+  "/ecommerce/silver-rates/history",
+  ...guarded(Permission.ECOMMERCE_READ, asyncHandler(controller.silverRateHistory)),
+);
+adminEcommerceRouter.get(
+  "/ecommerce/silver-rates/current",
+  ...guarded(Permission.ECOMMERCE_READ, asyncHandler(controller.silverRatesCurrent)),
 );
 // Follow the AKGSMA board or Nebula city rates for store rates.
 adminEcommerceRouter.get(

@@ -18,6 +18,9 @@ import { errors, AppError } from "../lib/app-error.js";
 export const home = async (req, res) =>
   sendSuccess(res, await customerApp.buildHome(req.auth, req.tenant, req.query));
 
+export const homeRates = async (req, res) =>
+  sendSuccess(res, await customerApp.getHomeRates(req));
+
 export const profile = async (req, res) =>
   sendSuccess(res, await customerApp.getAppProfile(req.auth, req.tenant));
 

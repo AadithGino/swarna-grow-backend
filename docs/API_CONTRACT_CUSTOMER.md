@@ -399,6 +399,21 @@ Customers cannot send `INTERNAL_NOTE` or `SYSTEM_EVENT`.
 
 **GET `/branches`**, **GET `/gold-rate/current`**, **GET `/gold-rate/history`**
 
+### Home screen rates
+
+**GET `/api/v1/app/home/rates`** requires a customer bearer token and takes no query parameters.
+The success envelope contains the following fields under `data`.
+
+| Field | Meaning |
+|------|---------|
+| `asOf` | ISO timestamp used to select effective storefront and digital rates. |
+| `schemeGoldRate` | Today's 22K rate for the customer's branch, with tenant-wide fallback. Includes `purity`, `effectiveDate`, `ratePerGramPaise`, and `ratePerGramDisplay`. Returns `null` when schemes are switched off or today's rate is missing. |
+| `storefrontGoldRates` | 18K, 22K, and 24K store rates. Each item has `purity`, `ratePerGramPaise`, and `effectiveAt`. A purity without a currently effective rate has null price and date. Returns `[]` when the store is unavailable to customers. |
+| `storefrontSilverRates` | 925 and 999 shop silver. Each row has `purity`, `ratePerGramPaise`, `effectiveAt`, and `status`. The price is null when missing or stale. Returns `[]` when storefront silver is unavailable. |
+| `digitalMetalRates` | Digital gold and silver (999), each with `metal`, `finenessPpm`, `buyRatePerGramPaise`, `sellRatePerGramPaise`, `effectiveAt`, and `status`. Stale and missing rates have null prices and status `STALE_RATE` or `RATE_UNAVAILABLE`. Live prices have status `OK`. Returns `[]` when digital metals are unavailable to the tenant. |
+
+All numeric prices are in INR paise per gram. Customers can read rates before enrolling in a scheme or opening a digital metals wallet.
+
 ---
 
 ## Error codes (customer-relevant)

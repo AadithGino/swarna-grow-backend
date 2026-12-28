@@ -1,3 +1,4 @@
+import { latestProductRate } from "../lib/ecommerce-storefront-rates.js";
 import {
   EcommercePromotionCampaignStatus,
   EcommercePromotionKind,
@@ -30,7 +31,6 @@ import { effectiveScope } from "../lib/query-filters.js";
 import { logger } from "../config/logger.js";
 import {
   EcommerceCategory,
-  EcommerceGoldRate,
   EcommerceProduct,
   EcommercePromotionCampaign,
 } from "../models/index.js";
@@ -56,23 +56,9 @@ export {
   reconcilePromotionCampaignDispatch,
 } from "./ecommerce-promotion-delivery.service.js";
 
-async function latestRateForPurity(tenantId, purity, at = new Date()) {
-  if (!purity) return null;
-  return EcommerceGoldRate.findOne({
-    tenantId,
-    purity,
-    effectiveAt: { $lte: at },
-  })
-    .sort({ effectiveAt: -1, createdAt: -1 })
-    .lean();
-}
-
 async function pricingContext(tenantId, product) {
   const taxSettings = await loadTaxSettings(tenantId);
-  const rateRow =
-    product.priceMode === "GOLD_RATE_BASED"
-      ? await latestRateForPurity(tenantId, product.purity)
-      : null;
+  const rateRow = await latestProductRate(tenantId, product);
   return { taxSettings, rateRow };
 }
 
@@ -147,6 +133,7 @@ function mapCampaignDto(row) {
     skippedReason: row.skippedReason ?? null,
     rateId: row.rateId ?? null,
     rateSource: row.rateSource ?? null,
+    ...(row.rateMetal ? { rateMetal: row.rateMetal } : {}),
     purity: row.purity ?? null,
     ratePerGramPaise: row.ratePerGramPaise ?? null,
     schemeEffectiveDate: row.schemeEffectiveDate ?? null,

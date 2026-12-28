@@ -90,3 +90,21 @@ test("a missing HSN/SAC mapping blocks the invoice", () => {
   assert.throws(() => priceBookingInvoice({ ...common, context: bad, product: { ...product, hsnSacCode: undefined, hsnSacType: undefined }, stage: "ADVANCE_QUOTE", liveRateRow: fresh(700_000) }),
     (e) => e.code === "CHECKOUT_NOT_READY");
 });
+
+test("silver bookings protect the original grade and use fresh silver for billing-day pricing", () => {
+  const silver = {
+    ...product, priceMode: "SILVER_RATE_BASED", silverPurity: "925", silverWeightMg: 20_000,
+  };
+  const live = fresh(11_000, { purity: "925" });
+  const bookedRate = { ...bookedRateFromRow(fresh(10_000, { purity: "925" }), "SILVER"), protectedUntil };
+  const options = { ...common, product: silver, stage: "FINAL", bookedRate, liveRateRow: live };
+  const protectedBill = priceBookingInvoice({ ...options, rateRule: "BOOKED_RATE" });
+  assert.equal(protectedBill.subtotalPaise, 220_000);
+  assert.equal(protectedBill.lines[0].pricingSnapshot.estimate.silver.silverValuePaise, 200_000);
+  assert.equal(priceBookingInvoice({ ...options, rateRule: "BILLING_DAY" }).subtotalPaise, 242_000);
+  assert.equal(priceBookingInvoice({ ...options, rateRule: "LOWER_OF_BOOKED_AND_BILLING_DAY", liveRateRow: fresh(9000, { purity: "925" }) }).subtotalPaise, 198_000);
+  assert.throws(() => priceBookingInvoice({ ...options, liveRateRow: fresh(13_000, { purity: "999" }), rateRule: "BILLING_DAY" }),
+    (error) => error.details.blockers.some((blocker) => blocker.code === "SILVER_RATE_MISSING"));
+  assert.throws(() => priceBookingInvoice({ ...options, rateRule: "BOOKED_RATE", bookedRate: { ...bookedRate, metal: "GOLD" } }),
+    (error) => error.details.blockers.some((blocker) => blocker.code === "SAVED_RATE_PURITY_MISMATCH"));
+});

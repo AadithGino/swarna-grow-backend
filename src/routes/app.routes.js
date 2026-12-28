@@ -127,6 +127,7 @@ appRouter.delete("/auth/devices/:deviceId", asyncHandler(auth.revokeDevice));
 
 appRouter.get("/demo/context", asyncHandler(demoController.demoContext));
 appRouter.get("/home", asyncHandler(appCustomer.home));
+appRouter.get("/home/rates", asyncHandler(appCustomer.homeRates));
 appRouter.get("/profile", asyncHandler(appCustomer.profile));
 appRouter.patch(
   "/profile",

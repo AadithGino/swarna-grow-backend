@@ -9,6 +9,7 @@ import {
   EcommerceBooking,
   EcommerceFulfilmentSettings,
   EcommerceGoldRate,
+  EcommerceSilverRate,
   EcommerceInventory,
   EcommerceOrder,
   EcommercePaymentAttempt,
@@ -649,4 +650,36 @@ test("a manual refund does not clear the status while another refund of the book
     tenantId: T, orderId: excess.orderId, refundId: excess._id, reference: "UTR9", userId: "staff1",
   }));
   assert.equal((await reload(booking._id)).refundStatus, "PENDING", "the second refund is still open");
+});
+
+
+test("a confirmed silver booking can be billed and converted after silver sales are paused", async () => {
+  await Tenant.updateOne({ _id: T }, { $set: { "operations.ecommerceSilverEnabled": true } });
+  const silver = await product({
+    priceMode: "SILVER_RATE_BASED", fixedPricing: undefined, silverPurity: "925", silverWeightMg: 20_000,
+    makingChargeMode: "PERCENT_OF_GOLD", makingCharge: { percentBps: 1000 },
+  });
+  const initial = await EcommerceSilverRate.create({
+    tenantId: T, purity: "925", ratePerGramPaise: 10_000, effectiveAt: new Date(Date.now() - HOUR),
+  });
+  const terms = await policy({ rateRule: "BOOKED_RATE" });
+  const booked = await confirmed(silver, terms);
+  const saved = await reload(booked.id);
+  assert.equal(saved.bookedRate.metal, "SILVER");
+  assert.equal(saved.bookedRate.rateId, initial._id);
+  assert.equal(saved.estimate.silverProductPricing.silverPurity, "925");
+  await EcommerceSilverRate.create({
+    tenantId: T, purity: "925", ratePerGramPaise: 11_000, effectiveAt: new Date(),
+  });
+  await Tenant.updateOne({ _id: T }, { $set: { "operations.ecommerceSilverEnabled": false } });
+  await assert.rejects(() => previewBooking({ tenantId: T, productId: silver._id, pickupBranchId: BR }),
+    (error) => error.code === "PRODUCT_NOT_AVAILABLE");
+  const revised = await createBalanceQuote({ tenantId: T, bookingId: booked.id });
+  assert.equal(revised.booking.finalBilling.subtotalPaise, 220_000);
+  assert.equal(revised.booking.finalBilling.rateSource, "BOOKED");
+  await completed(revised.attempt);
+  const converted = await reload(booked.id);
+  assert.equal(converted.status, "CONVERTED");
+  const order = await EcommerceOrder.findById(converted.convertedOrderId).lean();
+  assert.equal(order.lines[0].pricingSnapshot.estimate.silver.rateId, initial._id);
 });

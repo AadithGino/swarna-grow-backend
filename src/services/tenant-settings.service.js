@@ -199,6 +199,7 @@ function presentOperations(tenant) {
     termsAndConditions: ops.termsAndConditions ?? "",
     schemesEnabled: ops.schemesEnabled !== false,
     ecommerceEnabled: ops.ecommerceEnabled === true,
+    ecommerceSilverEnabled: ops.ecommerceSilverEnabled === true,
     digitalMetalsEnabled: ops.digitalMetalsEnabled === true,
     ecommerce: presentEcommerceAccessState(tenant),
     digitalMetals: presentDigitalMetalsAccessState(tenant),
@@ -723,7 +724,7 @@ export async function patchSettingsOperations(req) {
         },
       ]);
     }
-    if (patch.ecommerceEnabled === true) {
+    if (patch.ecommerceEnabled === true || patch.ecommerceSilverEnabled === true) {
       const tenantForEntitlement =
         req.tenant && String(req.tenant._id) === String(tenant._id)
           ? req.tenant

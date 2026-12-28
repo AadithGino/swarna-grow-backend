@@ -51,6 +51,8 @@ import {
 import { paginate } from "../lib/pagination.js";
 import { getPublicLink } from "./payment.service.js";
 import { currentGoldRate } from "./tenant.service.js";
+import { listCustomerStorefrontGoldRates, listCustomerStorefrontSilverRates } from "./ecommerce.service.js";
+import { listCustomerDigitalMetalsRates } from "./digital-metals-phase2.service.js";
 import { enrichCustomerKycRecord } from "../lib/customer-kyc-enrichment.js";
 import { isKycMandatoryForEnrolment } from "../lib/kyc-policy.js";
 import { paymentRecordedByLabel } from "../lib/payment-scope.js";
@@ -169,6 +171,33 @@ export async function completeAppProfile(auth, body, { requireComplete = false }
     delete profile.kyc;
   }
   return profile;
+}
+
+export async function getHomeRates(req) {
+  const { auth, tenant } = req;
+  const at = new Date();
+  const [schemeRate, storefrontGoldRates, storefrontSilverRates, digitalRates] = await Promise.all([
+    tenant.operations?.schemesEnabled === false
+      ? null
+      : currentGoldRate({ tenantId: auth.tenantId, branchId: auth.branchId }, today()),
+    listCustomerStorefrontGoldRates(req, at),
+    listCustomerStorefrontSilverRates(req, at),
+    listCustomerDigitalMetalsRates(req, at),
+  ]);
+
+  return {
+    asOf: at.toISOString(),
+    schemeGoldRate: schemeRate
+      ? {
+          purity: schemeRate.purity,
+          effectiveDate: schemeRate.effectiveDate,
+          ...rateRef(schemeRate.ratePerGramPaise),
+        }
+      : null,
+    storefrontGoldRates,
+    storefrontSilverRates,
+    digitalMetalRates: digitalRates.items,
+  };
 }
 
 export async function buildHome(auth, tenant, query = {}) {

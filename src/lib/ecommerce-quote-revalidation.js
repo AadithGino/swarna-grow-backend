@@ -1,5 +1,6 @@
-import { EcommerceQuoteStatus, EcommerceProductStatus, EcommercePriceMode } from "../constants/enums.js";
-import { isEcommerceOperational } from "./ecommerce-access.js";
+import { latestProductRate, productRateIdentity } from "./ecommerce-storefront-rates.js";
+import { EcommerceQuoteStatus, EcommerceProductStatus } from "../constants/enums.js";
+import { isEcommerceOperational, isStorefrontProductEnabled } from "./ecommerce-access.js";
 import { EcommercePaymentMethod } from "../constants/enums.js";
 import { assertFulfilmentSelection, mapFulfilmentSettings } from "./ecommerce-fulfilment.js";
 import { evaluateCodEligibility } from "./ecommerce-cod.js";
@@ -9,7 +10,6 @@ import {
   EcommerceCategory,
   EcommerceCustomerAddress,
   EcommerceFulfilmentSettings,
-  EcommerceGoldRate,
   EcommerceProduct,
   EcommerceStockReservation,
   EcommerceTaxSettings,
@@ -25,6 +25,8 @@ export const REQUOTE_REQUIRED_CODES = new Set([
   "PRODUCT_CATEGORY_INACTIVE",
   "GOLD_RATE_CHANGED",
   "GOLD_RATE_STALE",
+  "SILVER_RATE_CHANGED",
+  "SILVER_RATE_STALE",
   "TAX_CONFIG_CHANGED",
   "FULFILMENT_CHARGE_CHANGED",
   "FULFILMENT_UNAVAILABLE",
@@ -199,7 +201,7 @@ export async function revalidateQuoteForOrder({
     })
       .session(session ?? null)
       .lean();
-    if (!product || product.status !== EcommerceProductStatus.PUBLISHED) {
+    if (!product || product.status !== EcommerceProductStatus.PUBLISHED || !isStorefrontProductEnabled(tenant, product)) {
       blockers.push({
         code: "PRODUCT_UNPUBLISHED",
         productId: line.productId,
@@ -230,32 +232,21 @@ export async function revalidateQuoteForOrder({
         });
       }
     }
-    if (product.priceMode === EcommercePriceMode.GOLD_RATE_BASED) {
+    const rateIdentity = productRateIdentity(product);
+    if (rateIdentity) {
       const snapRate = line.pricingSnapshot?.rateRow;
-      const rateRow = snapRate?.id
-        ? await EcommerceGoldRate.findOne({ _id: snapRate.id, tenantId: quote.tenantId })
-          .session(session ?? null)
-          .lean()
-        : null;
-      const latest = await EcommerceGoldRate.findOne({
-        tenantId: quote.tenantId,
-        purity: product.purity,
-        effectiveAt: { $lte: at },
-      })
-        .sort({ effectiveAt: -1, createdAt: -1 })
-        .session(session ?? null)
-        .lean();
-      if (!latest || (snapRate?.id && latest._id !== snapRate.id)) {
+      const latest = await latestProductRate(quote.tenantId, product, { at, session });
+      if (!latest || latest._id !== snapRate?.id) {
         blockers.push({
-          code: "GOLD_RATE_CHANGED",
+          code: `${rateIdentity.metal}_RATE_CHANGED`,
           productId: line.productId,
           requiresNewQuote: true,
         });
       }
-      const freshness = goldRateFreshness(latest ?? rateRow, at.getTime(), ECOMMERCE_GOLD_RATE_MAX_AGE_MS);
+      const freshness = goldRateFreshness(latest, at.getTime(), ECOMMERCE_GOLD_RATE_MAX_AGE_MS);
       if (!freshness.fresh) {
         blockers.push({
-          code: "GOLD_RATE_STALE",
+          code: `${rateIdentity.metal}_RATE_STALE`,
           productId: line.productId,
           requiresNewQuote: true,
         });

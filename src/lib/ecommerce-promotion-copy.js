@@ -1,3 +1,4 @@
+import { latestProductRate, productRateIdentity } from "./ecommerce-storefront-rates.js";
 import {
   EcommercePriceMode,
   EcommercePromotionKind,
@@ -9,7 +10,6 @@ import {
 } from "../lib/ecommerce-pricing.js";
 import { sha256 } from "../lib/crypto.js";
 import { moneyRef } from "../lib/money.js";
-import { EcommerceGoldRate } from "../models/index.js";
 import { loadTaxSettings } from "../services/ecommerce.service.js";
 
 const TITLE_MAX = 120;
@@ -36,23 +36,9 @@ export function categoryShopDeepLink(categoryId) {
   return `/shop?categoryId=${encodeURIComponent(String(categoryId))}`;
 }
 
-async function latestRateForPurity(tenantId, purity, at = new Date()) {
-  if (!purity) return null;
-  return EcommerceGoldRate.findOne({
-    tenantId,
-    purity,
-    effectiveAt: { $lte: at },
-  })
-    .sort({ effectiveAt: -1, createdAt: -1 })
-    .lean();
-}
-
 async function pricingContext(tenantId, product) {
   const taxSettings = await loadTaxSettings(tenantId);
-  const rateRow =
-    product.priceMode === EcommercePriceMode.GOLD_RATE_BASED
-      ? await latestRateForPurity(tenantId, product.purity)
-      : null;
+  const rateRow = await latestProductRate(tenantId, product);
   return { taxSettings, rateRow };
 }
 
@@ -64,8 +50,8 @@ export function suggestProductPromotionCopy(product, estimate) {
     : null;
   if (product.priceMode === EcommercePriceMode.FIXED && totalDisplay) {
     body = `${name} — from ${totalDisplay} in our shop.`;
-  } else if (product.priceMode === EcommercePriceMode.GOLD_RATE_BASED && totalDisplay) {
-    body = `${name} — current estimate ${totalDisplay} (gold rate & GST apply).`;
+  } else if (productRateIdentity(product) && totalDisplay) {
+    body = `${name} — current estimate ${totalDisplay} (${productRateIdentity(product).metal.toLowerCase()} rate & GST apply).`;
   }
   return { title: "New in the shop", body };
 }
@@ -96,7 +82,7 @@ function normalizedOfferRevisionPayload(product) {
   }
   const offer = product.offer ?? null;
   return {
-    mode: "GOLD",
+    mode: productRateIdentity(product)?.metal ?? "GOLD",
     offer: offer
       ? {
           type: offer.type ?? null,

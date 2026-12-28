@@ -113,6 +113,13 @@ export const setGoldRate = async (req, res) =>
 export const goldRateHistory = async (req, res) =>
   sendSuccess(res, await ecommerce.listEcommerceGoldRates(req));
 
+export const setSilverRate = async (req, res) =>
+  sendSuccess(res, await ecommerce.setEcommerceGoldRate(req, "SILVER"), {}, 201);
+export const silverRateHistory = async (req, res) =>
+  sendSuccess(res, await ecommerce.listEcommerceGoldRates(req, "SILVER"));
+export const silverRatesCurrent = async (req, res) =>
+  sendSuccess(res, await ecommerce.getEcommerceGoldRatesCurrent(req, "SILVER"));
+
 export const goldRatesCurrent = async (req, res) =>
   sendSuccess(res, await ecommerce.getEcommerceGoldRatesCurrent(req));
 

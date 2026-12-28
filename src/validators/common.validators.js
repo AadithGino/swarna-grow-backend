@@ -1012,6 +1012,7 @@ export const tenantOperationsPatchBody = z
       .optional(),
     customerSelfEnrolEnabled: z.boolean().optional(),
     ecommerceEnabled: z.boolean().optional(),
+    ecommerceSilverEnabled: z.boolean().optional(),
     digitalMetalsEnabled: z.boolean().optional(),
     customerSelfRegistrationEnabled: z.boolean().optional(),
     customerLoginMode: enumSchema(E.CustomerLoginMode).optional(),

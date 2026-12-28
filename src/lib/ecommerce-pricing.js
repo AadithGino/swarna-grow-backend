@@ -1,3 +1,4 @@
+import { productRateIdentity } from "./ecommerce-storefront-rates.js";
 import { AppError } from "./app-error.js";
 import {
   EcommerceMakingChargeMode,
@@ -42,6 +43,7 @@ const SAVED_RATE_BRAND = Symbol("ecommerce.savedRateOption");
 export function buildSavedRateOption({
   ratePerGramPaise,
   purity,
+  metal = "GOLD",
   rateId = null,
   rateVersion = null,
   savedAt = null,
@@ -49,12 +51,12 @@ export function buildSavedRateOption({
   at = new Date(),
 }) {
   if (!Number.isInteger(ratePerGramPaise) || ratePerGramPaise <= 0) {
-    throw new AppError("SAVED_RATE_INVALID", "Saved gold rate must be a positive whole number of paise per gram.", 422);
+    throw new AppError("SAVED_RATE_INVALID", "Saved metal rate must be a positive whole number of paise per gram.", 422);
   }
-  if (!purity) throw new AppError("SAVED_RATE_INVALID", "Saved gold rate needs the purity it was saved for.", 422);
+  if (!purity) throw new AppError("SAVED_RATE_INVALID", "Saved metal rate needs the purity it was saved for.", 422);
   const validUntilMs = new Date(validUntil ?? NaN).getTime();
   if (Number.isNaN(validUntilMs)) {
-    throw new AppError("SAVED_RATE_INVALID", "Saved gold rate needs a policy end time.", 422);
+    throw new AppError("SAVED_RATE_INVALID", "Saved metal rate needs a policy end time.", 422);
   }
   if (validUntilMs <= new Date(at).getTime()) {
     throw new AppError("SAVED_RATE_EXPIRED", "The booked-rate policy has ended.", 422, { validUntil: new Date(validUntilMs).toISOString() });
@@ -63,6 +65,7 @@ export function buildSavedRateOption({
     [SAVED_RATE_BRAND]: true,
     ratePerGramPaise,
     purity,
+    metal,
     rateId,
     rateVersion,
     savedAt,
@@ -177,6 +180,20 @@ export function computeProductPriceEstimate({
   const saved = isSavedRateOption(savedRate) ? savedRate : null;
   const priceMode = product.priceMode ?? EcommercePriceMode.FIXED;
   const version = product.version ?? 1;
+  const identity = productRateIdentity(product);
+  const metal = identity?.metal ?? "GOLD";
+  const label = metal === "SILVER" ? "Silver" : "Gold";
+  const purity = identity?.purity ?? null;
+  const weightMg = identity?.weightMg ?? 0;
+  const liveRateMatches = rateRow?.ratePerGramPaise && (
+    metal === "GOLD" ? !rateRow.purity || rateRow.purity === purity : rateRow.purity === purity
+  );
+  const freshnessFor = (row) => {
+    const freshness = goldRateFreshness(row, atMs, rateMaxAgeMs);
+    return metal === "SILVER" && freshness.code
+      ? { ...freshness, code: freshness.code.replace("GOLD_", "SILVER_") }
+      : freshness;
+  };
 
   let goldValuePaise = 0;
   let makingPaise = 0;
@@ -194,9 +211,8 @@ export function computeProductPriceEstimate({
       blockers.push({ code: "FIXED_PRICE_MISSING", message: "Fixed base or sale price is required." });
     }
   } else {
-    const weightMg = product.goldWeightMg ?? 0;
     if (weightMg <= 0) {
-      blockers.push({ code: "WEIGHT_INVALID", message: "Gold weight must be greater than zero." });
+      blockers.push({ code: "WEIGHT_INVALID", message: `${label} weight must be greater than zero.` });
     }
     if (saved) {
       // Saved-rate path: the live rate row is not consulted at all.
@@ -206,32 +222,32 @@ export function computeProductPriceEstimate({
           message: "The booked-rate policy has ended; the saved rate can no longer be used.",
           validUntil: new Date(saved.validUntilMs).toISOString(),
         });
-      } else if (saved.purity !== product.purity) {
+      } else if (saved.metal !== metal || saved.purity !== purity) {
         blockers.push({
           code: "SAVED_RATE_PURITY_MISMATCH",
-          message: `The saved rate is for ${saved.purity}, not ${product.purity ?? "—"}.`,
-          purity: product.purity ?? null,
+          message: "The saved rate has a different metal or purity.",
+          purity,
         });
       } else {
         rateFreshness = { fresh: true, code: "SAVED_RATE", ageMs: null, maxAgeMs: null, saved: true };
         goldValuePaise = computeGoldValuePaise(weightMg, saved.ratePerGramPaise);
       }
-    } else if (!rateRow?.ratePerGramPaise) {
+    } else if (!liveRateMatches) {
       blockers.push({
-        code: "GOLD_RATE_MISSING",
-        message: `No ecommerce gold rate for ${product.purity ?? "—"}.`,
-        purity: product.purity ?? null,
+        code: `${metal}_RATE_MISSING`,
+        message: `No storefront rate for ${label} ${purity ?? "—"}.`,
+        purity,
       });
     } else {
-      rateFreshness = goldRateFreshness(rateRow, atMs, rateMaxAgeMs);
+      rateFreshness = freshnessFor(rateRow);
       if (!rateFreshness.fresh) {
         blockers.push({
-          code: rateFreshness.code ?? "GOLD_RATE_STALE",
+          code: rateFreshness.code ?? `${metal}_RATE_STALE`,
           message:
-            rateFreshness.code === "GOLD_RATE_STALE"
-              ? `Published ${product.purity} rate is older than ${Math.round(rateMaxAgeMs / 86_400_000)} days. Publish a fresh rate before displaying price.`
-              : `Ecommerce gold rate for ${product.purity ?? "—"} is not usable.`,
-          purity: product.purity ?? null,
+            rateFreshness.code === `${metal}_RATE_STALE`
+              ? `Published ${label} ${purity} rate is older than ${Math.round(rateMaxAgeMs / 86_400_000)} days. Publish a fresh rate before displaying price.`
+              : `Storefront rate for ${label} ${purity ?? "—"} is not usable.`,
+          purity,
           ageMs: rateFreshness.ageMs,
           maxAgeMs: rateFreshness.maxAgeMs,
         });
@@ -299,32 +315,32 @@ export function computeProductPriceEstimate({
       fixedPriceNote:
         priceMode === EcommercePriceMode.FIXED ? ECOMMERCE_FIXED_PRICE_NOTE : null,
       offerAppliesTo:
-        priceMode === EcommercePriceMode.GOLD_RATE_BASED ? "MAKING_CHARGE_ONLY" : null,
+        identity ? "MAKING_CHARGE_ONLY" : null,
       offerPolicyNote:
-        priceMode === EcommercePriceMode.GOLD_RATE_BASED ? ECOMMERCE_OFFER_POLICY_NOTE : null,
+        identity ? ECOMMERCE_OFFER_POLICY_NOTE : null,
     },
     rateFreshness: rateFreshness
-      ?? (!usedSavedRate && rateRow ? goldRateFreshness(rateRow, atMs, rateMaxAgeMs) : null),
-    gold: usedSavedRate
+      ?? (!usedSavedRate && rateRow ? freshnessFor(rateRow) : null),
+    [metal === "SILVER" ? "silver" : "gold"]: usedSavedRate
       ? {
-          weightMg: product.goldWeightMg ?? 0,
-          purity: product.purity ?? null,
+          weightMg,
+          purity,
           ratePerGramPaise: saved.ratePerGramPaise,
           rateId: saved.rateId,
           rateVersion: saved.rateVersion,
           effectiveAt: saved.savedAt,
           rateSource: "SAVED",
           savedRateValidUntil: new Date(saved.validUntilMs).toISOString(),
-          goldValuePaise,
+          ...(metal === "SILVER" ? { silverValuePaise: goldValuePaise } : { goldValuePaise }),
         }
       : {
-          weightMg: product.goldWeightMg ?? 0,
-          purity: product.purity ?? null,
+          weightMg,
+          purity,
           ratePerGramPaise: rateRow?.ratePerGramPaise ?? null,
           rateId: rateRow?._id ?? rateRow?.id ?? null,
           rateVersion: rateRow?.version ?? null,
           effectiveAt: rateRow?.effectiveAt ?? rateRow?.createdAt ?? null,
-          goldValuePaise,
+          ...(metal === "SILVER" ? { silverValuePaise: goldValuePaise } : { goldValuePaise }),
         },
     making: {
       mode: product.makingChargeMode ?? null,

@@ -76,6 +76,7 @@ export async function persistRateNotificationIntent(session, req, intent) {
     status: EcommercePromotionCampaignStatus.QUEUED,
     rateId: intent.rateId,
     rateSource: intent.rateSource,
+    rateMetal: intent.rateMetal,
     purity: intent.purity ?? null,
     ratePerGramPaise: intent.ratePerGramPaise,
     schemeEffectiveDate: intent.schemeEffectiveDate ?? null,
@@ -151,7 +152,7 @@ export function buildSchemeGoldRateNotificationIntent(req, rateRow) {
   };
 }
 
-export function buildEcommerceGoldRateNotificationIntent(req, rateRow, { effectiveTiming = "SCHEDULED" } = {}) {
+export function buildEcommerceGoldRateNotificationIntent(req, rateRow, { effectiveTiming = "SCHEDULED", metal = "GOLD" } = {}) {
   const effectiveAt = rateRow.effectiveAt instanceof Date
     ? rateRow.effectiveAt
     : new Date(rateRow.effectiveAt);
@@ -160,6 +161,7 @@ export function buildEcommerceGoldRateNotificationIntent(req, rateRow, { effecti
   }
   const scheduledFor = ecommerceNotificationScheduledFor(effectiveAt);
   const suggested = suggestEcommerceGoldRateNotificationCopy({
+    metal,
     purity: rateRow.purity,
     ratePerGramPaise: rateRow.ratePerGramPaise,
     effectiveAt: effectiveAt.toISOString(),
@@ -167,7 +169,8 @@ export function buildEcommerceGoldRateNotificationIntent(req, rateRow, { effecti
   const { title, body } = trimPromotionCopy(suggested.title, suggested.body);
   return {
     kind: EcommercePromotionKind.ECOMMERCE_GOLD_RATE,
-    businessKey: `ecommerce-gold-rate:${rateRow._id}`,
+    businessKey: `ecommerce-${metal.toLowerCase()}-rate:${rateRow._id}`,
+    rateMetal: metal,
     rateId: rateRow._id,
     rateSource: GoldRateNotificationSource.ECOMMERCE,
     purity: rateRow.purity,

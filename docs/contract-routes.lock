@@ -101,6 +101,8 @@ GET /admin/ecommerce/products
 GET /admin/ecommerce/products/:productId
 GET /admin/ecommerce/products/:productId/price-preview
 GET /admin/ecommerce/return-requests
+GET /admin/ecommerce/silver-rates/current
+GET /admin/ecommerce/silver-rates/history
 GET /admin/ecommerce/store-status
 GET /admin/ecommerce/tax-settings
 GET /admin/exports
@@ -200,6 +202,7 @@ GET /app/grievances
 GET /app/grievances/:grievanceId
 GET /app/home
 GET /app/home/banners
+GET /app/home/rates
 GET /app/notifications
 GET /app/payment-intents/:intentId
 GET /app/payments
@@ -387,6 +390,7 @@ POST /admin/ecommerce/courier-cod/remittance-batches
 POST /admin/ecommerce/courier-cod/remittance-batches/:batchId/orders/:orderId/lines
 POST /admin/ecommerce/courier-cod/remittance-batches/:batchId/reconcile
 POST /admin/ecommerce/gold-rates
+POST /admin/ecommerce/silver-rates
 POST /admin/ecommerce/orders/:orderId/confirm-delivery
 POST /admin/ecommerce/orders/:orderId/confirm-pickup-collection
 POST /admin/ecommerce/orders/:orderId/courier-cod/confirm-collection

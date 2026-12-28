@@ -121,6 +121,7 @@ const tenantOperationsSchema = new mongoose.Schema(
     /** Gold savings plans, collections, and scheme payments. Off = ecommerce/digital metals only. */
     schemesEnabled: { type: Boolean, default: true },
     ecommerceEnabled: { type: Boolean, default: false },
+    ecommerceSilverEnabled: { type: Boolean, default: false },
     /** Tenant opt-in for live ecommerce PhonePe checkout (with platform ECOMMERCE_PAYMENTS_ROLLOUT_ENABLED). */
     ecommercePaymentsRolloutEnabled: { type: Boolean, default: false },
     /**

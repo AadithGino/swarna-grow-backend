@@ -1,6 +1,8 @@
-import { EcommerceGoldRate, GoldRate } from "../models/index.js";
+import { latestStorefrontRate, storefrontRateModel } from "./ecommerce-storefront-rates.js";
+import { goldRateFreshness } from "./ecommerce-pricing-policy.js";
+import { GoldRate } from "../models/index.js";
 import { goldRateForExactDate } from "./gold-rate-lookup.js";
-import { isEcommerceOperational } from "./ecommerce-access.js";
+import { isEcommerceOperational, isStorefrontSilverEnabled } from "./ecommerce-access.js";
 import { today } from "./date.js";
 
 export async function resolveApplicableSchemeGoldRateId({
@@ -16,13 +18,7 @@ export async function resolveApplicableSchemeGoldRateId({
 }
 
 export async function latestApplicableEcommerceGoldRateId(tenantId, purity, at = new Date()) {
-  const row = await EcommerceGoldRate.findOne({
-    tenantId,
-    purity,
-    effectiveAt: { $lte: at },
-  })
-    .sort({ effectiveAt: -1, createdAt: -1 })
-    .lean();
+  const row = await latestStorefrontRate(tenantId, "GOLD", purity, { at });
   return row?._id ?? null;
 }
 
@@ -65,17 +61,20 @@ export async function revalidateEcommerceGoldRateNotification(campaign, tenant) 
   if (!isEcommerceOperational(tenant)) {
     return { ok: false, reason: "STORE_INACTIVE" };
   }
-  const rate = await EcommerceGoldRate.findOne({
+  const metal = campaign.rateMetal ?? "GOLD";
+  if (metal === "SILVER" && !isStorefrontSilverEnabled(tenant)) {
+    return { ok: false, reason: "STORE_INACTIVE" };
+  }
+  const rate = await storefrontRateModel(metal).findOne({
     _id: campaign.rateId,
     tenantId: campaign.tenantId,
   }).lean();
   if (!rate) return { ok: false, reason: "RATE_MISSING" };
-  const applicable = await latestApplicableEcommerceGoldRateId(
-    campaign.tenantId,
-    rate.purity,
-    new Date(),
-  );
-  if (applicable !== rate._id) {
+  const applicable = await latestStorefrontRate(campaign.tenantId, metal, rate.purity);
+  if (metal === "SILVER" && !goldRateFreshness(rate).fresh) {
+    return { ok: false, reason: "RATE_UNAVAILABLE" };
+  }
+  if (applicable?._id !== rate._id) {
     return { ok: false, reason: "RATE_SUPERSEDED" };
   }
   return { ok: true, rate };

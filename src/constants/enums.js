@@ -357,8 +357,9 @@ export const EcommerceBannerDestination = makeEnum(
   "SCHEMES",
   "ORDERS",
 );
-export const EcommercePriceMode = makeEnum("FIXED", "GOLD_RATE_BASED");
+export const EcommercePriceMode = makeEnum("FIXED", "GOLD_RATE_BASED", "SILVER_RATE_BASED");
 export const EcommerceGoldPurity = makeEnum("18K", "22K", "24K");
+export const EcommerceSilverPurity = makeEnum("925", "999");
 export const EcommerceMakingChargeMode = makeEnum(
   "FIXED_PAISE",
   "PER_GRAM_PAISE",

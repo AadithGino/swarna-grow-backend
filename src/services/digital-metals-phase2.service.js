@@ -564,19 +564,20 @@ export async function getAdminDigitalMetalsCapabilityAssets(req) {
  * Today's customer buy/sell prices. Unlike a quote or the portfolio, this does not depend on
  * the customer holding metal, and it writes nothing. A stale price is returned as null.
  */
-export async function listCustomerDigitalMetalsRates(req) {
+export async function listCustomerDigitalMetalsRates(req, at = new Date()) {
   const { tenantId } = req.auth;
   const { planEntitled, enabled } = presentDigitalMetalsAccessState(req.tenant);
   if (!planEntitled || !enabled) return { items: [] };
   const items = await Promise.all(
     DEFAULT_DIGITAL_METAL_ASSETS.map(async ({ metal, finenessPpm }) => {
       const [rate, settings] = await Promise.all([
-        latestEffectiveRate(tenantId, metal, finenessPpm),
+        latestEffectiveRate(tenantId, metal, finenessPpm, at),
         latestSettings(tenantId, metal, finenessPpm),
       ]);
       const stale = Boolean(rate) && isRateStale(
         rate,
         settings?.rateMaxAgeSeconds ?? DEFAULT_DIGITAL_METAL_RATE_MAX_AGE_SECONDS,
+        at,
       );
       const live = rate && !stale ? rate : null;
       return {

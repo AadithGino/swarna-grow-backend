@@ -128,10 +128,12 @@ const bookingSchema = new mongoose.Schema(
     estimate: {
       totalPaise: integerField({ min: 1 }),
       quotedAt: Date,
+      silverProductPricing: mongoose.Schema.Types.Mixed,
       lines: mongoose.Schema.Types.Mixed,
     },
-    /** Gold rate booked with the advance; only meaningful for gold-rate products. */
+    /** Metal rate booked with the advance. */
     bookedRate: {
+      metal: { type: String, enum: ["GOLD", "SILVER"] },
       ratePerGramPaise: optionalIntegerField({ min: 1 }),
       purity: String,
       rateId: String,
