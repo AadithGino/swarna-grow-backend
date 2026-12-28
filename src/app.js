@@ -12,6 +12,7 @@ import { traceMiddleware } from "./middlewares/trace.middleware.js";
 import { sendSuccess } from "./lib/response.js";
 import { getReadinessState } from "./lib/readiness.js";
 import { mockStorageRouter } from "./routes/mock-storage.routes.js";
+import { opsStatusRouter } from "./routes/ops-status.routes.js";
 
 export function createApp() {
   const app = express(); app.disable("x-powered-by"); app.disable("etag"); app.set("trust proxy", env.TRUST_PROXY);
@@ -33,6 +34,8 @@ export function createApp() {
     const { ready, data } = await getReadinessState();
     res.status(ready ? 200 : 503).json({ success: ready, data });
   });
+  // Owner-only server snapshot. Off unless OPS_STATUS_TOKEN is set (see src/routes/ops-status.routes.js).
+  app.get("/ops/status", (req, res, next) => opsStatusRouter.handle(req, res, next));
   const webhookBodyLimit = `${env.WEBHOOK_MAX_BODY_BYTES}b`;
   app.use(`${env.API_PREFIX}/webhooks`, express.raw({ type: "application/json", limit: webhookBodyLimit }), (req, _res, next) => { req.rawBody = Buffer.from(req.body); next(); }, webhookRouter);
   app.use(

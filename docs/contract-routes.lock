@@ -233,6 +233,7 @@ GET /auth/devices
 GET /auth/me
 GET /health
 GET /health/ready
+GET /ops/status
 GET /platform/audit-logs
 GET /platform/dashboard/charts/:chartKey
 GET /platform/dashboard/summary
