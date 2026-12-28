@@ -155,6 +155,7 @@ platformRouter.post("/webhook-failures/:id/retry", webhookRetryParams, validate(
   return sendSuccess(res, { id: row?._id, queued: Boolean(row) }, {}, 202);
 }));
 platformRouter.get("/error-logs", asyncHandler(controller.errorLogs));
+platformRouter.get("/server-status", asyncHandler(controller.serverStatus));
 
 // --- Demo Builder (plan sections 8.1-8.4) ---
 platformRouter.post("/demo/templates", validate({ body: demoRegisterTemplateBody }), idempotent, asyncHandler(demoController.registerTemplate));

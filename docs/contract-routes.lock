@@ -242,6 +242,7 @@ GET /platform/digital-metals/operations/summary
 GET /platform/error-logs
 GET /platform/reports/online-payments
 GET /platform/reports/otp-usage
+GET /platform/server-status
 GET /platform/subscription-plans
 GET /platform/subscription-plans/:planId
 GET /platform/tenants

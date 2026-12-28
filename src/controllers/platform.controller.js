@@ -3,6 +3,7 @@ import { sendList, sendSuccess } from "../lib/response.js";
 import { setCustomBranding } from "../services/custom-branding.service.js";
 import { getLegalPagesForPlatform, setLegalPagesForPlatform } from "../services/legal-pages.service.js";
 import * as platform from "../services/platform.service.js";
+import { collectOpsStatus, opsLogLines } from "../lib/ops-status.js";
 
 export const tenants = async (req, res) => sendList(res, await platform.listTenants(req));
 export const createTenant = async (req, res) => sendSuccess(res, await platform.createTenant(req), {}, 201);
@@ -43,6 +44,8 @@ export const errorLogs = async (req, res) => {
   const page = await platform.listErrorLogs(req);
   return sendSuccess(res, page.data, page.meta);
 };
+export const serverStatus = async (req, res) =>
+  sendSuccess(res, await collectOpsStatus({ lines: opsLogLines(req.query.lines) }));
 export const chart = async (req, res) => sendSuccess(res, await platform.platformChart(req.params.chartKey));
 export const auditLogs = async (req, res) => sendList(res, await platform.listAuditLogs(req));
 export const appConfig = (write = false) => async (req, res) =>
