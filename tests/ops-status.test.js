@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { opsLogLines, redactLogLine } from "../src/lib/ops-status.js";
@@ -42,8 +43,12 @@ test("ops status returns host usage and process logs for the right token", async
     assert.equal(res.body.success, true);
     assert.equal(res.body.data.health.api, "ok");
     assert.equal(typeof res.body.data.host.memory.usedPercent, "number");
+    assert.equal(typeof res.body.data.host.memory.availableBytes, "number");
     assert.equal(typeof res.body.data.host.disk.usedPercent, "number");
     assert.equal(res.body.data.host.cpu.cores > 0, true);
+    assert.equal(res.body.data.host.cpu.sampleMs, 1000);
+    assert.equal(res.body.data.host.cpu.usagePercent >= 0, true);
+    assert.equal(res.body.data.host.cpu.usagePercent <= 100, true);
     assert.deepEqual(
       res.body.data.processes.map((row) => row.name),
       ["swarnagrow-api", "swarnagrow-worker"],
@@ -54,6 +59,12 @@ test("ops status returns host usage and process logs for the right token", async
     if (previous == null) delete process.env.OPS_STATUS_TOKEN;
     else process.env.OPS_STATUS_TOKEN = previous;
   }
+});
+
+test("ops status reads process usage without pm2 jlist", () => {
+  const source = fs.readFileSync(new URL("../src/lib/ops-status.js", import.meta.url), "utf8");
+  assert.equal(source.includes('["pm2"'), false);
+  assert.equal(source.includes("/proc/stat"), true);
 });
 
 test("ops log helpers cap line count and redact secrets", () => {
